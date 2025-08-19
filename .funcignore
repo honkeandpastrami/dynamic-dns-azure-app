@@ -1,0 +1,6 @@
+.vscode
+.venv
+.env
+.github
+env.example
+test_script.sh
