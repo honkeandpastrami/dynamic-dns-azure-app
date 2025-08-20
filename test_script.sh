@@ -46,9 +46,9 @@ echo
 # Update DNS record
 echo "Updating DNS record..."
 if [[ -n "$IPV6" ]]; then
-    RESPONSE=$(curl -s -w "%{http_code}" "$FUNCTION_URL?domain=$DOMAIN&ip=$IPV4&ipv6=$IPV6&verbose=true" -H "x-functions-key: ${FUNCTION_KEY}")
+    RESPONSE=$(curl -s -w "%{http_code}" "$FUNCTION_URL?code=${FUNCTION_KEY}&domain=$DOMAIN&ip=$IPV4&ipv6=$IPV6&verbose=true")
 else
-    RESPONSE=$(curl -s -w "%{http_code}" "$FUNCTION_URL?domain=$DOMAIN&ip=$IPV4&verbose=true" -H "x-functions-key: ${FUNCTION_KEY}")
+    RESPONSE=$(curl -s -w "%{http_code}" "$FUNCTION_URL?code=${FUNCTION_KEY}&domain=$DOMAIN&ip=$IPV4&verbose=true")
 fi
 
 # Extract status code (last 3 characters)

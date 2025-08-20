@@ -118,7 +118,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
     # Process each domain (DuckDNS-style)
     responses = []
-    failed=False
+    failed = False
 
     try:
         # Clear the record if specified
@@ -145,10 +145,12 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
     except Exception as e:
         responses.append(f"Error updating {_record_set_name}: {str(e)}")
-        failed=True
+        failed = True
+
+    responses.append("OK" if not failed else "KO")
 
     # Verbose output if requested
     if _verbose:
         return func.HttpResponse("\n".join(responses), status_code=200 if not failed else 400)
 
-    return func.HttpResponse("OK" if not failed else "KO", status_code=200 if not failed else 400)
+    return func.HttpResponse(responses[-1], status_code=200 if not failed else 400)
