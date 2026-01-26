@@ -4,6 +4,7 @@ import os
 import re
 
 import azure.functions as func
+from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 from azure.identity import DefaultAzureCredential
 from azure.mgmt.dns import DnsManagementClient
 from azure.mgmt.resource import SubscriptionClient
@@ -143,8 +144,17 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
             )
             responses.append(f"Updated IPv6 record for {_record_set_name} to {_ipv6_address}")
 
+    except ResourceNotFoundError:
+        logging.warning(f"DNS record not found: {_record_set_name}")
+        responses.append(f"DNS record not found: {_record_set_name}")
+        failed = True
+    except HttpResponseError as e:
+        logging.error(f"Azure API error for {_record_set_name}: {e.message}")
+        responses.append("Failed to update DNS record")
+        failed = True
     except Exception as e:
-        responses.append(f"Error updating {_record_set_name}: {str(e)}")
+        logging.exception(f"Unexpected error updating {_record_set_name}")
+        responses.append("An unexpected error occurred")
         failed = True
 
     responses.append("OK" if not failed else "KO")
