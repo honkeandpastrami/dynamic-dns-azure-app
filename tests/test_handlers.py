@@ -1,6 +1,5 @@
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 
 from dns.handlers import build_response, get_client_ip, update_dns_records

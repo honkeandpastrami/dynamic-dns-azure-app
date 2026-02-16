@@ -23,13 +23,12 @@ AZURE_SUBSCRIPTION_ID   # optional — auto-discovered via managed identity if a
 ## Local dev
 
 ```bash
-uv venv
-uv pip sync requirements.txt
-uv pip install pytest
-.venv/bin/python -m pytest tests/
+uv sync
+uv run tox
 ```
 
-To update pinned deps after editing `requirements.in`:
+To update `src/requirements.txt` after changing dependencies in `pyproject.toml`:
 ```bash
-uv pip compile requirements.in -o requirements.txt
+uv lock
+uv run tox -e export
 ```

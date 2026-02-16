@@ -1,9 +1,72 @@
+[project]
+name = "dynamic-dns-azure-app"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "azure-functions",
+    "azure-identity",
+    "azure-mgmt-dns",
+    "azure-mgmt-subscription",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=7",
+    "pytest-cov>=5",
+    "ruff>=0.6",
+    "ty",
+    "tox>=4",
+    "tox-uv>=1",
+]
+
+[tool.tox]
+requires = ["tox>=4", "tox-uv>=1"]
+env_list = ["lint", "typecheck", "test"]
+
+[tool.tox.env.lint]
+description = "Lint with ruff"
+runner = "uv-venv-runner"
+dependency_groups = ["dev"]
+commands = [["ruff", "check", "."]]
+
+[tool.tox.env.typecheck]
+description = "Type check with ty"
+runner = "uv-venv-runner"
+dependency_groups = ["dev"]
+set_env = {PYTHONPATH = "{toxinidir}/src"}
+commands = [["ty", "check", "src"]]
+
+[tool.tox.env.test]
+description = "Run tests with pytest"
+runner = "uv-venv-runner"
+dependency_groups = ["dev"]
+set_env = {PYTHONPATH = "{toxinidir}/src"}
+commands = [["pytest", "--cov=dns", "tests/"]]
+
+[tool.tox.env.fmt]
+description = "Format with ruff (apply)"
+runner = "uv-venv-runner"
+dependency_groups = ["dev"]
+commands = [["ruff", "format", "."]]
+
+[tool.tox.env.export]
+description = "Export pinned prod deps to src/requirements.txt"
+runner = "uv-venv-runner"
+skip_install = true
+commands = [["uv", "export", "--no-dev", "--frozen", "--no-hashes", "-o", "src/requirements.txt"]]
+
+[tool.coverage.run]
+source = ["dns"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+omit = ["tests/*"]
+
 [tool.ruff]
-# Same as Black.
 line-length = 120
 indent-width = 4
 
-# Exclude a variety of commonly ignored directories.
 exclude = [
     ".git",
     ".git-rewrite",
@@ -12,23 +75,13 @@ exclude = [
 ]
 
 [tool.ruff.lint]
-# Enable pycodestyle (`E`), Pyflakes (`F`), and isort (`I`) codes
 select = ["E", "F", "I"]
 ignore = []
-
-# Allow fix for all enabled rules (when `--fix`) is provided.
 fixable = ["ALL"]
 unfixable = []
 
 [tool.ruff.format]
-# Like Black, use double quotes for strings.
 quote-style = "double"
-
-# Like Black, indent with spaces, rather than tabs.
 indent-style = "space"
-
-# Like Black, respect magic trailing commas.
 skip-magic-trailing-comma = false
-
-# Like Black, automatically detect the appropriate line ending.
 line-ending = "auto"

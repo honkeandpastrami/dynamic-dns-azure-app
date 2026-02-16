@@ -42,7 +42,9 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     # Resolve IP address: explicit param takes precedence, then auto-detect from X-Forwarded-For.
     # Auto-detected IPs are routed to ipv4 or ipv6 based on address version.
     ip_address = None
-    ipv6_address = req.params.get("ipv6") or req.headers.get("X-Forwarded-For-IPv6") or req.headers.get("X-Real-IP-IPv6")
+    ipv6_address = (
+        req.params.get("ipv6") or req.headers.get("X-Forwarded-For-IPv6") or req.headers.get("X-Real-IP-IPv6")
+    )
 
     auto_ip = get_client_ip(req)
     if auto_ip:

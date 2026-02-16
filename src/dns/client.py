@@ -2,7 +2,7 @@ import os
 
 from azure.identity import DefaultAzureCredential
 from azure.mgmt.dns import DnsManagementClient
-from azure.mgmt.resource import SubscriptionClient
+from azure.mgmt.subscription import SubscriptionClient
 
 
 def get_subscription_id(credential):

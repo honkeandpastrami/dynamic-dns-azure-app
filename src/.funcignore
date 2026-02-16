@@ -4,5 +4,4 @@
 .github
 env.example
 test_script.sh
-requirements.in
 tests/

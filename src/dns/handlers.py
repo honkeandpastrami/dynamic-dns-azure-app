@@ -8,7 +8,9 @@ def get_client_ip(req):
     return req.params.get("ip") or req.headers.get("X-Forwarded-For", "").split(",")[0].strip() or None
 
 
-def update_dns_records(dns_client, resource_group, dns_zone, record_set_name, ip_address, ipv6_address, clear, correlation_id=None):
+def update_dns_records(
+    dns_client, resource_group, dns_zone, record_set_name, ip_address, ipv6_address, clear, correlation_id=None
+):
     responses = []
     failed = False
     prefix = f"[{correlation_id}] " if correlation_id else ""
