@@ -30,7 +30,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Zip artifact for deployment
-        run: zip release.zip function_app.py host.json requirements.txt .funcignore
+        run: zip -r release.zip function_app.py host.json requirements.txt .funcignore dns/
 
       - name: Upload artifact for deployment job
         uses: actions/upload-artifact@v4
