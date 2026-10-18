@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 
-from dns.handlers import build_response, get_client_ip, update_dns_records
+from dns.handlers import build_response, get_client_ip, parse_forwarded_ip, reject, update_dns_records
 
 
 class FakeReq:
@@ -35,6 +35,66 @@ class TestGetClientIp:
     def test_param_takes_precedence_over_header(self):
         req = FakeReq(params={"ip": "1.2.3.4"}, headers={"X-Forwarded-For": "9.9.9.9"})
         assert get_client_ip(req) == "1.2.3.4"
+
+
+    def test_ipv4_with_port_in_header(self):
+        req = FakeReq(params={}, headers={"X-Forwarded-For": "203.0.113.7:51234"})
+        assert get_client_ip(req) == "203.0.113.7"
+
+
+class TestParseForwardedIp:
+    def test_plain_ipv4(self):
+        assert parse_forwarded_ip("1.2.3.4") == "1.2.3.4"
+
+    def test_ipv4_with_port(self):
+        assert parse_forwarded_ip("1.2.3.4:5678") == "1.2.3.4"
+
+    def test_bare_ipv6_untouched(self):
+        assert parse_forwarded_ip("2001:db8::1") == "2001:db8::1"
+
+    def test_bracketed_ipv6_with_port(self):
+        assert parse_forwarded_ip("[2001:db8::1]:5678") == "2001:db8::1"
+
+    def test_bracketed_ipv6_without_port(self):
+        assert parse_forwarded_ip("[2001:db8::1]") == "2001:db8::1"
+
+    def test_first_hop_of_chain_with_port(self):
+        assert parse_forwarded_ip("5.6.7.8:99, 10.0.0.1") == "5.6.7.8"
+
+    def test_empty_and_degenerate(self):
+        assert parse_forwarded_ip("") is None
+        assert parse_forwarded_ip(" , 1.2.3.4") is None
+        assert parse_forwarded_ip("[]") is None
+        assert parse_forwarded_ip(":80") is None
+
+
+class TestReject:
+    def test_response_and_log(self, caplog):
+        req = FakeReq(headers={"X-Forwarded-For": "1.2.3.4:55", "User-Agent": "inadyn/2.9"})
+        with caplog.at_level("WARNING"):
+            response = reject(req, "cid", 400, "no_ip", "No IP address provided")
+        assert response.status_code == 400
+        assert response.get_body() == b"No IP address provided"
+        assert "[cid] rejected reason=no_ip status=400" in caplog.text
+        assert "xff='1.2.3.4:55'" in caplog.text
+        assert "user_agent='inadyn/2.9'" in caplog.text
+
+    def test_server_errors_log_at_error_level(self, caplog):
+        with caplog.at_level("WARNING"):
+            reject(FakeReq(), "cid", 500, "config", "boom")
+        assert caplog.records[0].levelname == "ERROR"
+
+    def test_header_values_cannot_forge_log_lines(self, caplog):
+        req = FakeReq(headers={"User-Agent": "x\n[evil] rejected"})
+        with caplog.at_level("WARNING"):
+            reject(req, "cid", 400, "no_ip", "m")
+        assert "\n" not in caplog.records[0].getMessage()
+
+    def test_long_headers_are_truncated(self, caplog):
+        req = FakeReq(headers={"X-Forwarded-For": "a" * 1000})
+        with caplog.at_level("WARNING"):
+            reject(req, "cid", 400, "no_ip", "m")
+        assert len(caplog.text) < 500
 
 
 class TestUpdateDnsRecords:

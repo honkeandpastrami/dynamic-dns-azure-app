@@ -6,7 +6,7 @@ import uuid
 import azure.functions as func
 
 from dns.client import create_dns_client
-from dns.handlers import build_response, get_client_ip, update_dns_records
+from dns.handlers import build_response, get_client_ip, reject, update_dns_records
 from dns.validators import validate_domain, validate_ip_address
 
 RESOURCE_GROUP_NAME = os.environ.get("AZURE_RESOURCE_GROUP")
@@ -26,15 +26,14 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     logging.info(f"[{correlation_id}] Dynamic DNS update function processed a request.")
 
     if not all([RESOURCE_GROUP_NAME, DNS_ZONE_NAME]):
-        logging.error(f"[{correlation_id}] Missing required environment variables")
-        return func.HttpResponse("Configuration error: Missing required environment variables", status_code=500)
+        return reject(req, correlation_id, 500, "config", "Configuration error: Missing required environment variables")
 
     record_set_name = req.params.get("domain")
     if not record_set_name:
-        return func.HttpResponse("Please pass 'domain' in the query string", status_code=400)
+        return reject(req, correlation_id, 400, "missing_domain", "Please pass 'domain' in the query string")
 
     if not validate_domain(record_set_name):
-        return func.HttpResponse("Invalid domain", status_code=400)
+        return reject(req, correlation_id, 400, "invalid_domain", "Invalid domain")
 
     verbose = req.params.get("verbose", "false").lower() == "true"
     clear = req.params.get("clear", "false").lower() == "true"
@@ -47,24 +46,19 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     )
 
     auto_ip = get_client_ip(req)
-    if auto_ip:
-        try:
-            addr = ipaddress.ip_address(auto_ip)
-            if addr.version == 6:
-                ipv6_address = ipv6_address or auto_ip
-            else:
-                ip_address = auto_ip
-        except ValueError:
-            pass
+    if auto_ip and not clear:
+        if not validate_ip_address(auto_ip):
+            return reject(req, correlation_id, 400, "invalid_ip", f"Invalid IP address: {auto_ip}")
+        if ipaddress.ip_address(auto_ip).version == 6:
+            ipv6_address = ipv6_address or auto_ip
+        else:
+            ip_address = auto_ip
 
     if not clear and not ip_address and not ipv6_address:
-        return func.HttpResponse("No IP address provided", status_code=400)
-
-    if ip_address and not validate_ip_address(ip_address):
-        return func.HttpResponse(f"Invalid IPv4 address: {ip_address}", status_code=400)
+        return reject(req, correlation_id, 400, "no_ip", "No IP address provided")
 
     if ipv6_address and not validate_ip_address(ipv6_address):
-        return func.HttpResponse(f"Invalid IPv6 address: {ipv6_address}", status_code=400)
+        return reject(req, correlation_id, 400, "invalid_ipv6", f"Invalid IPv6 address: {ipv6_address}")
 
     logging.info(f"[{correlation_id}] domain={record_set_name} ip={ip_address} ipv6={ipv6_address} clear={clear}")
 

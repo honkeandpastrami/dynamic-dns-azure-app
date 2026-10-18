@@ -4,8 +4,33 @@ import azure.functions as func
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 
 
+def parse_forwarded_ip(value):
+    """Return the first hop of an X-Forwarded-For value, without any port suffix.
+
+    Azure front ends may send "1.2.3.4:51234" or "[2001:db8::1]:51234"; bare IPv6 is left untouched.
+    """
+    hop = value.split(",")[0].strip()
+    if hop.startswith("["):
+        return hop[1:].split("]")[0] or None
+    if hop.count(":") == 1:
+        return hop.split(":")[0] or None
+    return hop or None
+
+
 def get_client_ip(req):
-    return req.params.get("ip") or req.headers.get("X-Forwarded-For", "").split(",")[0].strip() or None
+    return (req.params.get("ip") or "").strip() or parse_forwarded_ip(req.headers.get("X-Forwarded-For", "")) or None
+
+
+def reject(req, correlation_id, status_code, reason, message):
+    """Log why a request was refused (with the headers needed to diagnose it) and build the response."""
+    level = logging.ERROR if status_code >= 500 else logging.WARNING
+    xff = req.headers.get("X-Forwarded-For", "")[:200]
+    user_agent = req.headers.get("User-Agent", "")[:200]
+    logging.log(
+        level,
+        f"[{correlation_id}] rejected reason={reason} status={status_code} xff={xff!r} user_agent={user_agent!r}",
+    )
+    return func.HttpResponse(message, status_code=status_code)
 
 
 def update_dns_records(
