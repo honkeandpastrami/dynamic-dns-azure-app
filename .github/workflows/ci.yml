@@ -22,6 +22,9 @@ jobs:
           uv export --no-dev --frozen --no-hashes -o /tmp/requirements.txt
           diff <(grep -v '^#' /tmp/requirements.txt) <(grep -v '^#' src/requirements.txt)
 
+      - name: Lint workflows and scripts
+        run: uvx --from actionlint-py actionlint
+
       - run: uv run ruff check .
 
       - run: uv run ruff format --check .

@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Commit SHA, tag or branch to deploy (default: the selected branch head)
+        description: Commit SHA, tag or branch to deploy (defaults to the head of the selected branch)
         required: false
 
 concurrency:
