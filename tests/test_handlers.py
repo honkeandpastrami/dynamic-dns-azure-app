@@ -1,3 +1,4 @@
+import json
 from unittest.mock import MagicMock
 
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
@@ -67,16 +68,30 @@ class TestParseForwardedIp:
         assert parse_forwarded_ip(":80") is None
 
 
+def events(caplog):
+    return [
+        json.loads(r.getMessage().removeprefix("ddns_event ")) for r in caplog.records if "ddns_event" in r.getMessage()
+    ]
+
+
 class TestReject:
-    def test_response_and_log(self, caplog):
+    def test_response_and_event(self, caplog):
         req = FakeReq(headers={"X-Forwarded-For": "1.2.3.4:55", "User-Agent": "inadyn/2.9"})
         with caplog.at_level("WARNING"):
             response = reject(req, "cid", 400, "no_ip", "No IP address provided")
         assert response.status_code == 400
         assert response.get_body() == b"No IP address provided"
-        assert "[cid] rejected reason=no_ip status=400" in caplog.text
-        assert "xff='1.2.3.4:55'" in caplog.text
-        assert "user_agent='inadyn/2.9'" in caplog.text
+        assert events(caplog) == [
+            {
+                "event": "update",
+                "outcome": "rejected",
+                "reason": "no_ip",
+                "status": 400,
+                "correlation_id": "cid",
+                "xff": "1.2.3.4:55",
+                "user_agent": "inadyn/2.9",
+            }
+        ]
 
     def test_server_errors_log_at_error_level(self, caplog):
         with caplog.at_level("WARNING"):
@@ -88,12 +103,13 @@ class TestReject:
         with caplog.at_level("WARNING"):
             reject(req, "cid", 400, "no_ip", "m")
         assert "\n" not in caplog.records[0].getMessage()
+        assert events(caplog)[0]["user_agent"] == "x\n[evil] rejected"
 
     def test_long_headers_are_truncated(self, caplog):
         req = FakeReq(headers={"X-Forwarded-For": "a" * 1000})
         with caplog.at_level("WARNING"):
             reject(req, "cid", 400, "no_ip", "m")
-        assert len(caplog.text) < 500
+        assert len(events(caplog)[0]["xff"]) == 200
 
 
 class TestUpdateDnsRecords:

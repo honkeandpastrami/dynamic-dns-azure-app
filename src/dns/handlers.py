@@ -3,6 +3,8 @@ import logging
 import azure.functions as func
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 
+from dns.telemetry import log_event
+
 
 def parse_forwarded_ip(value):
     """Return the first hop of an X-Forwarded-For value, without any port suffix.
@@ -23,12 +25,15 @@ def get_client_ip(req):
 
 def reject(req, correlation_id, status_code, reason, message):
     """Log why a request was refused (with the headers needed to diagnose it) and build the response."""
-    level = logging.ERROR if status_code >= 500 else logging.WARNING
-    xff = req.headers.get("X-Forwarded-For", "")[:200]
-    user_agent = req.headers.get("User-Agent", "")[:200]
-    logging.log(
-        level,
-        f"[{correlation_id}] rejected reason={reason} status={status_code} xff={xff!r} user_agent={user_agent!r}",
+    log_event(
+        logging.ERROR if status_code >= 500 else logging.WARNING,
+        event="update",
+        outcome="rejected",
+        reason=reason,
+        status=status_code,
+        correlation_id=correlation_id,
+        xff=req.headers.get("X-Forwarded-For", "")[:200],
+        user_agent=req.headers.get("User-Agent", "")[:200],
     )
     return func.HttpResponse(message, status_code=status_code)
 

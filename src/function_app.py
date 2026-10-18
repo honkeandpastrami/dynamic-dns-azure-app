@@ -1,27 +1,63 @@
 import ipaddress
+import json
 import logging
 import os
+import platform
+import time
 import uuid
+from pathlib import Path
 
 import azure.functions as func
 
 from dns.client import create_dns_client
 from dns.handlers import build_response, get_client_ip, reject, update_dns_records
+from dns.telemetry import log_event
 from dns.validators import validate_domain, validate_ip_address
 
 RESOURCE_GROUP_NAME = os.environ.get("AZURE_RESOURCE_GROUP")
 DNS_ZONE_NAME = os.environ.get("AZURE_DNS_ZONE")
 
+BUILD_INFO_PATH = Path(__file__).parent / "build.json"
+
 app = func.FunctionApp()
+
+
+def load_build_info():
+    """Commit/version stamped into build.json at deploy time; absent in local dev."""
+    try:
+        return json.loads(BUILD_INFO_PATH.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def json_response(body, status_code=200):
+    return func.HttpResponse(json.dumps(body), status_code=status_code, mimetype="application/json")
 
 
 @app.route(route="health", auth_level=func.AuthLevel.ANONYMOUS)
 def health(req: func.HttpRequest) -> func.HttpResponse:
-    return func.HttpResponse("OK", status_code=200)
+    info = load_build_info()
+    return json_response(
+        {"status": "OK", "commit": info.get("commit", "dev"), "python": platform.python_version()},
+    )
+
+
+@app.route(route="ready")
+def ready(req: func.HttpRequest) -> func.HttpResponse:
+    """Authenticated deep check: proves the managed identity can read the DNS zone."""
+    if not all([RESOURCE_GROUP_NAME, DNS_ZONE_NAME]):
+        return json_response({"status": "KO", "reason": "config"}, 500)
+    try:
+        create_dns_client().zones.get(RESOURCE_GROUP_NAME, DNS_ZONE_NAME)
+    except Exception:
+        logging.exception("Readiness check failed")
+        return json_response({"status": "KO", "reason": "dns_access"}, 503)
+    return json_response({"status": "OK", "zone": DNS_ZONE_NAME})
 
 
 @app.route(route="update")
 def main(req: func.HttpRequest) -> func.HttpResponse:
+    started = time.perf_counter()
     correlation_id = str(uuid.uuid4())
     logging.info(f"[{correlation_id}] Dynamic DNS update function processed a request.")
 
@@ -62,12 +98,36 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
 
     logging.info(f"[{correlation_id}] domain={record_set_name} ip={ip_address} ipv6={ipv6_address} clear={clear}")
 
-    dns_client = create_dns_client()
+    dns_started = time.perf_counter()
+    try:
+        dns_client = create_dns_client()
+    except Exception:
+        logging.exception(f"[{correlation_id}] Could not create DNS client")
+        responses, failed = ["An unexpected error occurred"], True
+    else:
+        responses, failed = update_dns_records(
+            dns_client,
+            RESOURCE_GROUP_NAME,
+            DNS_ZONE_NAME,
+            record_set_name,
+            ip_address,
+            ipv6_address,
+            clear,
+            correlation_id,
+        )
+    dns_ms = round((time.perf_counter() - dns_started) * 1000)
 
-    responses, failed = update_dns_records(
-        dns_client, RESOURCE_GROUP_NAME, DNS_ZONE_NAME, record_set_name, ip_address, ipv6_address, clear, correlation_id
+    response = build_response(responses, verbose, failed)
+    log_event(
+        logging.ERROR if failed else logging.INFO,
+        event="update",
+        outcome="error" if failed else "ok",
+        status=response.status_code,
+        correlation_id=correlation_id,
+        domain=record_set_name,
+        action="clear" if clear else "update",
+        ip_family="+".join(f for f, v in (("v4", ip_address), ("v6", ipv6_address)) if v and not clear) or None,
+        dns_ms=dns_ms,
+        total_ms=round((time.perf_counter() - started) * 1000),
     )
-
-    logging.info(f"[{correlation_id}] completed failed={failed}")
-
-    return build_response(responses, verbose, failed)
+    return response

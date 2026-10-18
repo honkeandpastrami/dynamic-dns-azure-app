@@ -1,6 +1,6 @@
 # dynamic-dns-azure-app
 
-Routes: `GET /api/update` (key auth) · `GET /api/health` (anonymous)
+Routes: `GET /api/update` (key auth) · `GET /api/ready` (key auth, checks DNS zone access) · `GET /api/health` (anonymous, returns `{status, commit, python}`)
 
 ## Query parameters
 
@@ -19,6 +19,10 @@ AZURE_RESOURCE_GROUP
 AZURE_DNS_ZONE
 AZURE_SUBSCRIPTION_ID   # optional — auto-discovered via managed identity if absent
 ```
+
+## Monitoring
+
+Each `/api/update` call emits one `ddns_event {json}` trace (outcome, status, reason, domain, action, latency). Ready-made KQL is in `ops/queries.kql`.
 
 ## Local dev
 

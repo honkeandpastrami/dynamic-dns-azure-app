@@ -1,3 +1,4 @@
+import json
 from unittest.mock import MagicMock
 
 import azure.functions as func
@@ -30,8 +31,14 @@ def dns_client(monkeypatch):
     return client
 
 
+def events(caplog):
+    return [
+        json.loads(r.getMessage().removeprefix("ddns_event ")) for r in caplog.records if "ddns_event" in r.getMessage()
+    ]
+
+
 def reasons(caplog):
-    return [r.getMessage().split("reason=")[1].split()[0] for r in caplog.records if "rejected" in r.getMessage()]
+    return [e["reason"] for e in events(caplog) if e["outcome"] == "rejected"]
 
 
 class TestRejections:
@@ -80,3 +87,89 @@ class TestUpdate:
         response = call({"domain": "home", "clear": "true"}, {"X-Forwarded-For": "garbage"})
         assert response.status_code == 200
         dns_client.record_sets.delete.assert_called()
+
+
+class TestUpdateEvent:
+    def test_success_event(self, dns_client, caplog):
+        with caplog.at_level("INFO"):
+            call({"domain": "home", "ip": "1.2.3.4", "ipv6": "2001:db8::1"})
+        (event,) = events(caplog)
+        assert event["outcome"] == "ok"
+        assert event["status"] == 200
+        assert event["domain"] == "home"
+        assert event["action"] == "update"
+        assert event["ip_family"] == "v4+v6"
+        assert {"dns_ms", "total_ms", "correlation_id"} <= event.keys()
+
+    def test_clear_event_has_no_ip_family(self, dns_client, caplog):
+        with caplog.at_level("INFO"):
+            call({"domain": "home", "clear": "true"})
+        (event,) = events(caplog)
+        assert event["action"] == "clear"
+        assert event["ip_family"] is None
+
+    def test_dns_failure_event(self, dns_client, caplog):
+        dns_client.record_sets.create_or_update.side_effect = RuntimeError("boom")
+        with caplog.at_level("INFO"):
+            response = call({"domain": "home", "ip": "1.2.3.4"})
+        assert response.status_code == 500
+        assert events(caplog)[-1]["outcome"] == "error"
+
+    def test_client_creation_failure_returns_ko(self, monkeypatch, caplog):
+        def boom():
+            raise RuntimeError("no credential")
+
+        monkeypatch.setattr(function_app, "create_dns_client", boom)
+        with caplog.at_level("INFO"):
+            response = call({"domain": "home", "ip": "1.2.3.4"})
+        assert response.status_code == 500
+        assert response.get_body() == b"KO"
+        assert events(caplog)[-1]["outcome"] == "error"
+
+
+class TestHealth:
+    def call_health(self):
+        req = func.HttpRequest(method="GET", url="/api/health", params={}, headers={}, body=b"")
+        return function_app.health._function.get_user_function()(req)
+
+    def test_reports_status_and_python(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(function_app, "BUILD_INFO_PATH", tmp_path / "missing.json")
+        response = self.call_health()
+        body = json.loads(response.get_body())
+        assert response.status_code == 200
+        assert body["status"] == "OK"
+        assert body["commit"] == "dev"
+        assert body["python"].startswith("3.")
+
+    def test_reports_stamped_commit(self, monkeypatch, tmp_path):
+        stamp = tmp_path / "build.json"
+        stamp.write_text('{"commit": "abc1234"}')
+        monkeypatch.setattr(function_app, "BUILD_INFO_PATH", stamp)
+        assert json.loads(self.call_health().get_body())["commit"] == "abc1234"
+
+    def test_ignores_corrupt_build_info(self, monkeypatch, tmp_path):
+        stamp = tmp_path / "build.json"
+        stamp.write_text("not json")
+        monkeypatch.setattr(function_app, "BUILD_INFO_PATH", stamp)
+        assert json.loads(self.call_health().get_body())["commit"] == "dev"
+
+
+class TestReady:
+    def call_ready(self):
+        req = func.HttpRequest(method="GET", url="/api/ready", params={}, headers={}, body=b"")
+        return function_app.ready._function.get_user_function()(req)
+
+    def test_ready_when_zone_is_readable(self, dns_client):
+        response = self.call_ready()
+        assert response.status_code == 200
+        dns_client.zones.get.assert_called_once_with("rg", "zone.com")
+
+    def test_not_ready_when_access_fails(self, dns_client):
+        dns_client.zones.get.side_effect = RuntimeError("forbidden")
+        response = self.call_ready()
+        assert response.status_code == 503
+        assert json.loads(response.get_body())["reason"] == "dns_access"
+
+    def test_not_ready_without_config(self, monkeypatch):
+        monkeypatch.setattr(function_app, "DNS_ZONE_NAME", None)
+        assert self.call_ready().status_code == 500
