@@ -20,6 +20,17 @@ AZURE_DNS_ZONE
 AZURE_SUBSCRIPTION_ID   # optional — auto-discovered via managed identity if absent
 ```
 
+## Deploy
+
+Every merge to `main` runs the checks, deploys to Azure, then verifies the live app (`scripts/smoke_test.sh`):
+the new commit must answer on `/api/health`, `/api/ready` must pass, and a real update and clear against the
+scratch record `ddns-ci` must succeed. The function key is read at run time with `az`, never stored as a secret.
+
+**Rollback:** Actions > Deploy > Run workflow, with `ref` set to an earlier commit SHA or tag. It redeploys and
+verifies that version.
+
+`scripts/test_live.sh` runs the same style of checks by hand against any URL (see `env.example`).
+
 ## Monitoring
 
 Each `/api/update` call emits one `ddns_event {json}` trace (outcome, status, reason, domain, action, latency). Ready-made KQL is in `ops/queries.kql`.
