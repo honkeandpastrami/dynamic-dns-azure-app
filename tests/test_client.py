@@ -1,5 +1,7 @@
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from dns.client import get_subscription_id
 
 
@@ -29,9 +31,5 @@ class TestGetSubscriptionId:
         credential = MagicMock()
         with patch("dns.client.SubscriptionClient") as mock_client_class:
             mock_client_class.return_value.subscriptions.list.return_value = []
-            with patch.dict("os.environ", {}, clear=True):
-                try:
-                    get_subscription_id(credential)
-                    assert False, "Expected RuntimeError"
-                except RuntimeError as e:
-                    assert "No subscriptions" in str(e)
+            with patch.dict("os.environ", {}, clear=True), pytest.raises(RuntimeError, match="No subscriptions"):
+                get_subscription_id(credential)

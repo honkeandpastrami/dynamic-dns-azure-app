@@ -65,8 +65,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     dns_client = create_dns_client()
 
     responses, failed = update_dns_records(
-        dns_client, RESOURCE_GROUP_NAME, DNS_ZONE_NAME, record_set_name,
-        ip_address, ipv6_address, clear, correlation_id
+        dns_client, RESOURCE_GROUP_NAME, DNS_ZONE_NAME, record_set_name, ip_address, ipv6_address, clear, correlation_id
     )
 
     logging.info(f"[{correlation_id}] completed failed={failed}")

@@ -24,11 +24,14 @@ AZURE_SUBSCRIPTION_ID   # optional — auto-discovered via managed identity if a
 
 ```bash
 uv sync
-uv run tox
+uv run ruff check . && uv run ruff format --check . && uv run ty check src && uv run pytest
 ```
+
+Tests enforce a 90% coverage gate (`pyproject.toml`).
 
 To update `src/requirements.txt` after changing dependencies in `pyproject.toml`:
 ```bash
 uv lock
-uv run tox -e export
+uv export --no-dev --frozen --no-hashes -o src/requirements.txt
 ```
+CI fails if `uv.lock` or `src/requirements.txt` is out of date.

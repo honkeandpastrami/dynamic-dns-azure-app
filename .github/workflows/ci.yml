@@ -5,15 +5,30 @@ on:
     branches:
       - main
   pull_request:
-    branches:
-      - main
 
 jobs:
-  test:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: astral-sh/setup-uv@v5
 
-      - run: uv run tox
+      - name: Lockfile is up to date
+        run: uv lock --check
+
+      - run: uv sync --locked
+
+      - name: Deployed requirements match the lockfile
+        run: |
+          uv export --no-dev --frozen --no-hashes -o /tmp/requirements.txt
+          diff <(grep -v '^#' /tmp/requirements.txt) <(grep -v '^#' src/requirements.txt)
+
+      - run: uv run ruff check .
+
+      - run: uv run ruff format --check .
+
+      - run: uv run ty check src
+
+      - name: Tests (coverage gate in pyproject.toml)
+        run: uv run pytest

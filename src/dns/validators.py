@@ -29,7 +29,4 @@ def validate_domain(domain):
     if domain.startswith(".") or domain.endswith("."):
         return False
 
-    if ".." in domain or "--" in domain:
-        return False
-
-    return True
+    return ".." not in domain and "--" not in domain

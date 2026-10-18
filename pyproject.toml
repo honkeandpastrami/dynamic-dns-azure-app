@@ -15,51 +15,19 @@ dev = [
     "pytest-cov>=5",
     "ruff>=0.6",
     "ty",
-    "tox>=4",
-    "tox-uv>=1",
 ]
 
-[tool.tox]
-requires = ["tox>=4", "tox-uv>=1"]
-env_list = ["lint", "typecheck", "test"]
-
-[tool.tox.env.lint]
-description = "Lint with ruff"
-runner = "uv-venv-runner"
-dependency_groups = ["dev"]
-commands = [["ruff", "check", "."]]
-
-[tool.tox.env.typecheck]
-description = "Type check with ty"
-runner = "uv-venv-runner"
-dependency_groups = ["dev"]
-set_env = {PYTHONPATH = "{toxinidir}/src"}
-commands = [["ty", "check", "src"]]
-
-[tool.tox.env.test]
-description = "Run tests with pytest"
-runner = "uv-venv-runner"
-dependency_groups = ["dev"]
-set_env = {PYTHONPATH = "{toxinidir}/src"}
-commands = [["pytest", "--cov=dns", "tests/"]]
-
-[tool.tox.env.fmt]
-description = "Format with ruff (apply)"
-runner = "uv-venv-runner"
-dependency_groups = ["dev"]
-commands = [["ruff", "format", "."]]
-
-[tool.tox.env.export]
-description = "Export pinned prod deps to src/requirements.txt"
-runner = "uv-venv-runner"
-skip_install = true
-commands = [["uv", "export", "--no-dev", "--frozen", "--no-hashes", "-o", "src/requirements.txt"]]
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--cov --cov-report=term-missing"
 
 [tool.coverage.run]
-source = ["dns"]
+source = ["dns", "function_app"]
+branch = true
 
 [tool.coverage.report]
-fail_under = 85
+fail_under = 90
 show_missing = true
 omit = ["tests/*"]
 
@@ -75,10 +43,13 @@ exclude = [
 ]
 
 [tool.ruff.lint]
-select = ["E", "F", "I"]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "PT", "C4"]
 ignore = []
 fixable = ["ALL"]
 unfixable = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]
 
 [tool.ruff.format]
 quote-style = "double"
