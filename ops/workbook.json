@@ -1,0 +1,199 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 9,
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "time-range",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 604800000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 86400000,
+                  "createdTime": "2020-01-01T00:00:00Z",
+                  "isInitialTime": false,
+                  "grain": 1,
+                  "useDashboardTimeRange": false
+                },
+                {
+                  "durationMs": 259200000,
+                  "createdTime": "2020-01-01T00:00:00Z",
+                  "isInitialTime": false,
+                  "grain": 1,
+                  "useDashboardTimeRange": false
+                },
+                {
+                  "durationMs": 604800000,
+                  "createdTime": "2020-01-01T00:00:00Z",
+                  "isInitialTime": false,
+                  "grain": 1,
+                  "useDashboardTimeRange": false
+                },
+                {
+                  "durationMs": 2592000000,
+                  "createdTime": "2020-01-01T00:00:00Z",
+                  "isInitialTime": false,
+                  "grain": 1,
+                  "useDashboardTimeRange": false
+                }
+              ],
+              "allowCustom": true
+            }
+          }
+        ]
+      },
+      "name": "parameters"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Requests by outcome"
+      },
+      "name": "title-0"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppTraces\n| where Message startswith \"ddns_event \"\n| extend e = parse_json(substring(Message, 11))\n| summarize requests = count() by day = bin(TimeGenerated, {TimeRange:grain}), outcome = tostring(e.outcome)\n| order by day asc",
+        "size": 1,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "barchart",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "query-0"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Error rate (DNS updates that failed)"
+      },
+      "name": "title-1"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppTraces\n| where Message startswith \"ddns_event \"\n| extend e = parse_json(substring(Message, 11))\n| where e.outcome in (\"ok\", \"error\")\n| summarize error_pct = 100.0 * countif(e.outcome == \"error\") / count() by day = bin(TimeGenerated, {TimeRange:grain})\n| order by day asc",
+        "size": 1,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "query-1"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Real clients: requests by domain and action"
+      },
+      "name": "title-2"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppTraces\n| where Message startswith \"ddns_event \"\n| extend e = parse_json(substring(Message, 11))\n| where e.outcome in (\"ok\", \"error\")\n| summarize requests = count(), failed = countif(e.outcome == \"error\"), latest = max(TimeGenerated)\n    by domain = tostring(e.domain), action = tostring(e.action)\n| order by requests desc",
+        "size": 1,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "query-2"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Latency (ms): p50 / p95 total, p95 DNS call"
+      },
+      "name": "title-3"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppTraces\n| where Message startswith \"ddns_event \"\n| extend e = parse_json(substring(Message, 11))\n| where e.outcome in (\"ok\", \"error\")\n| summarize p50_total = percentile(todouble(e.total_ms), 50), p95_total = percentile(todouble(e.total_ms), 95),\n            p95_dns = percentile(todouble(e.dns_ms), 95) by day = bin(TimeGenerated, {TimeRange:grain})\n| order by day asc",
+        "size": 1,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "query-3"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Rejected requests: reason and sender"
+      },
+      "name": "title-4"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppTraces\n| where Message startswith \"ddns_event \"\n| extend e = parse_json(substring(Message, 11))\n| where e.outcome == \"rejected\"\n| summarize n = count(), latest = max(TimeGenerated)\n    by reason = tostring(e.reason), user_agent = tostring(e.user_agent), xff = tostring(e.xff)\n| order by n desc",
+        "size": 1,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "query-4"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Failed DNS updates"
+      },
+      "name": "title-5"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppTraces\n| where Message startswith \"ddns_event \"\n| extend e = parse_json(substring(Message, 11))\n| where e.outcome == \"error\"\n| project TimeGenerated, domain = tostring(e.domain), action = tostring(e.action),\n          version = tostring(e.version), correlation_id = tostring(e.correlation_id)\n| order by TimeGenerated desc",
+        "size": 1,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "query-5"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Platform requests (AppRequests, includes /api/health): count, failures, p95"
+      },
+      "name": "title-6"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppRequests\n| summarize requests = count(), failed = countif(Success == false), p95_ms = percentile(DurationMs, 95)\n    by Name, ResultCode\n| order by requests desc",
+        "size": 1,
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "query-6"
+    }
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

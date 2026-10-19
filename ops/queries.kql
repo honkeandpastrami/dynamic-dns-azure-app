@@ -21,7 +21,7 @@ AppTraces
 | where Message startswith "ddns_event "
 | extend e = parse_json(substring(Message, 11))
 | where e.outcome == "rejected"
-| summarize n = count(), last = max(TimeGenerated) by reason = tostring(e.reason), user_agent = tostring(e.user_agent), xff = tostring(e.xff)
+| summarize n = count(), latest = max(TimeGenerated) by reason = tostring(e.reason), user_agent = tostring(e.user_agent), xff = tostring(e.xff)
 | order by n desc
 
 // --- Latency (ms): p50 / p95 of the whole request and of the DNS call

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Create or update the monitoring workbook from ops/workbook.json (idempotent: fixed workbook id).
+# Needs az login. Override with RESOURCE_GROUP / WORKSPACE_NAME if the defaults do not match.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+rg=${RESOURCE_GROUP:-<resource-group>}
+workspace_id=$(az monitor log-analytics workspace list -g "$rg" --query '[0].id' -o tsv)
+location=$(az monitor log-analytics workspace list -g "$rg" --query '[0].location' -o tsv)
+sub=$(az account show --query id -o tsv)
+id=<guid>
+
+body=$(jq -n --arg loc "$location" --arg ws "$workspace_id" --rawfile data ops/workbook.json \
+  '{location: $loc, kind: "shared", properties: {displayName: "<function-app>", category: "workbook", sourceId: $ws, serializedData: $data}}')
+
+az rest --method put \
+  --url "https://management.azure.com/subscriptions/$sub/resourceGroups/$rg/providers/microsoft.insights/workbooks/$id?api-version=2023-06-01" \
+  --body "$body" --query id -o tsv
+echo "portal: https://portal.azure.com/#@/resource/subscriptions/$sub/resourceGroups/$rg/providers/microsoft.insights/workbooks/$id/workbook"

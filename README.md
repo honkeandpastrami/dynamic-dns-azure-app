@@ -27,7 +27,7 @@ Rollback, versioning rules and the smoke test: [docs/deployment.md](docs/deploym
 
 ## Monitoring
 
-Each `/api/update` call emits one `ddns_event {json}` trace (outcome, status, reason, domain, action, latency). Ready-made KQL is in `ops/queries.kql`.
+Each `/api/update` call emits one `ddns_event {json}` trace (outcome, status, reason, domain, action, latency). Queries and the workbook: [docs/monitoring.md](docs/monitoring.md).
 
 ## Local dev
 

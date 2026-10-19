@@ -23,10 +23,15 @@ jobs:
       - name: Lint workflows and scripts
         run: |
           uvx --from actionlint-py actionlint
-          shellcheck scripts/smoke_test.sh scripts/tests/*.sh scripts/version scripts/release-version
+          shellcheck scripts/smoke_test.sh scripts/tests/*.sh scripts/version scripts/release-version scripts/deploy-workbook
 
       - name: Script tests
         run: scripts/tests/release-version.sh
+
+      - name: Workbook is up to date with its generator
+        run: |
+          uv run python ops/build_workbook.py
+          git diff --exit-code ops/workbook.json
 
       - run: uv run ruff check .
 
