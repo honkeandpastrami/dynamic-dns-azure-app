@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Create or update the alerts from ops/alerts.bicep (idempotent). Needs az login.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+rg=${RESOURCE_GROUP:-<resource-group>}
+workspace_id=$(az monitor log-analytics workspace list -g "$rg" --query '[0].id' -o tsv)
+location=$(az monitor app-insights component show -g "$rg" -a <function-app> --query location -o tsv)
+
+az deployment group create -g "$rg" -f ops/alerts.bicep -p workspaceId="$workspace_id" location="$location" "$@" \
+  --query 'properties.provisioningState' -o tsv

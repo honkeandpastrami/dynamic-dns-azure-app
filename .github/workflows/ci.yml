@@ -23,10 +23,13 @@ jobs:
       - name: Lint workflows and scripts
         run: |
           uvx --from actionlint-py actionlint
-          shellcheck scripts/smoke_test.sh scripts/tests/*.sh scripts/version scripts/release-version scripts/deploy-workbook
+          shellcheck scripts/smoke_test.sh scripts/tests/*.sh scripts/version scripts/release-version scripts/deploy-workbook scripts/deploy-alerts
 
       - name: Script tests
         run: scripts/tests/release-version.sh
+
+      - name: Alerts template compiles
+        run: az bicep build --file ops/alerts.bicep --stdout > /dev/null
 
       - name: Workbook is up to date with its generator
         run: |
