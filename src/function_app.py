@@ -11,7 +11,7 @@ import azure.functions as func
 
 from dns.client import create_dns_client
 from dns.handlers import build_response, get_client_ip, reject, update_dns_records
-from dns.telemetry import log_event
+from dns.telemetry import log_event, set_defaults
 from dns.validators import validate_domain, validate_ip_address
 
 RESOURCE_GROUP_NAME = os.environ.get("AZURE_RESOURCE_GROUP")
@@ -23,11 +23,18 @@ app = func.FunctionApp()
 
 
 def load_build_info():
-    """Commit/version stamped into build.json at deploy time; absent in local dev."""
+    """Version and commit stamped into build.json at deploy time; absent in local dev."""
     try:
         return json.loads(BUILD_INFO_PATH.read_text())
     except (OSError, ValueError):
         return {}
+
+
+def configure_telemetry():
+    set_defaults(version=load_build_info().get("version", "dev"))
+
+
+configure_telemetry()
 
 
 def json_response(body, status_code=200):
@@ -38,7 +45,12 @@ def json_response(body, status_code=200):
 def health(req: func.HttpRequest) -> func.HttpResponse:
     info = load_build_info()
     return json_response(
-        {"status": "OK", "commit": info.get("commit", "dev"), "python": platform.python_version()},
+        {
+            "status": "OK",
+            "version": info.get("version", "dev"),
+            "commit": info.get("commit", "dev"),
+            "python": platform.python_version(),
+        },
     )
 
 

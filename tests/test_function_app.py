@@ -67,6 +67,24 @@ class TestRejections:
         assert reasons(caplog) == ["config"]
 
 
+class TestEventVersion:
+    def test_events_carry_the_stamped_version(self, monkeypatch, tmp_path, caplog):
+        stamp = tmp_path / "build.json"
+        stamp.write_text('{"version": "1.2.3"}')
+        monkeypatch.setattr(function_app, "BUILD_INFO_PATH", stamp)
+        function_app.configure_telemetry()
+        with caplog.at_level("WARNING"):
+            call({})
+        assert events(caplog)[0]["version"] == "1.2.3"
+
+    def test_unstamped_build_reports_dev(self, monkeypatch, tmp_path, caplog):
+        monkeypatch.setattr(function_app, "BUILD_INFO_PATH", tmp_path / "missing.json")
+        function_app.configure_telemetry()
+        with caplog.at_level("WARNING"):
+            call({})
+        assert events(caplog)[0]["version"] == "dev"
+
+
 class TestUpdate:
     def test_ip_from_forwarded_header_with_port(self, dns_client):
         response = call({"domain": "home"}, {"X-Forwarded-For": "203.0.113.7:51234"})
@@ -139,19 +157,24 @@ class TestHealth:
         assert response.status_code == 200
         assert body["status"] == "OK"
         assert body["commit"] == "dev"
+        assert body["version"] == "dev"
         assert body["python"].startswith("3.")
 
-    def test_reports_stamped_commit(self, monkeypatch, tmp_path):
+    def test_reports_stamped_version_and_commit(self, monkeypatch, tmp_path):
         stamp = tmp_path / "build.json"
-        stamp.write_text('{"commit": "abc1234"}')
+        stamp.write_text('{"version": "1.2.3", "commit": "abc1234"}')
         monkeypatch.setattr(function_app, "BUILD_INFO_PATH", stamp)
-        assert json.loads(self.call_health().get_body())["commit"] == "abc1234"
+        body = json.loads(self.call_health().get_body())
+        assert body["version"] == "1.2.3"
+        assert body["commit"] == "abc1234"
 
     def test_ignores_corrupt_build_info(self, monkeypatch, tmp_path):
         stamp = tmp_path / "build.json"
         stamp.write_text("not json")
         monkeypatch.setattr(function_app, "BUILD_INFO_PATH", stamp)
-        assert json.loads(self.call_health().get_body())["commit"] == "dev"
+        body = json.loads(self.call_health().get_body())
+        assert body["commit"] == "dev"
+        assert body["version"] == "dev"
 
 
 class TestReady:

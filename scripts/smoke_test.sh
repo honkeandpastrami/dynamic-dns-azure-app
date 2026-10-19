@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Post-deploy verification against a live instance.
-#   smoke_test.sh BASE_URL FUNCTION_KEY [EXPECTED_COMMIT]
-# Waits for the expected commit to answer on /api/health, checks /api/ready (managed identity can read
+#   smoke_test.sh BASE_URL FUNCTION_KEY [EXPECTED_COMMIT [EXPECTED_VERSION]]
+# Waits for the expected commit to answer on /api/health, checks it reports the expected version, checks /api/ready (managed identity can read
 # the zone), then does a real update + clear on the scratch record "ddns-ci" (never a real record).
 set -euo pipefail
 
-base="${1:?usage: smoke_test.sh BASE_URL FUNCTION_KEY [EXPECTED_COMMIT]}"
+base="${1:?usage: smoke_test.sh BASE_URL FUNCTION_KEY [EXPECTED_COMMIT [EXPECTED_VERSION]]}"
 key="${2:?function key required}"
 expected="${3:-}"
+expected_version="${4:-}"
+live_version=""
 scratch="ddns-ci"
 test_ip="192.0.2.1" # RFC 5737 TEST-NET-1, never routed
 
@@ -26,7 +28,15 @@ if [[ -n "$expected" ]]; then
     sleep 5
   done
   [[ "${live:-}" == "$expected" ]] || fail "health still reports '${live:-<none>}', expected $expected"
-  echo "ok: new version is live"
+  if [[ -n "$expected_version" ]]; then
+    live_version=$(curl -s -m 10 "$base/api/health" | jq -r '.version // empty' 2>/dev/null || true)
+    if [[ -z "$live_version" ]]; then
+      echo "note: this build predates versioning and reports no version"
+    else
+      [[ "$live_version" == "$expected_version" ]] || fail "health reports version '$live_version', expected $expected_version"
+    fi
+  fi
+  echo "ok: new version is live${live_version:+ ($live_version)}"
 fi
 
 [[ "$(status "$base/api/health")" == 200 ]] || fail "/api/health not 200"

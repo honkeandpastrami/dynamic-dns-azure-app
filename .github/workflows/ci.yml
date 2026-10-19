@@ -21,7 +21,12 @@ jobs:
         run: uv export --no-dev --frozen --no-hashes -o "$RUNNER_TEMP/requirements.txt"
 
       - name: Lint workflows and scripts
-        run: uvx --from actionlint-py actionlint
+        run: |
+          uvx --from actionlint-py actionlint
+          shellcheck scripts/smoke_test.sh scripts/tests/*.sh scripts/version scripts/release-version
+
+      - name: Script tests
+        run: scripts/tests/release-version.sh
 
       - run: uv run ruff check .
 

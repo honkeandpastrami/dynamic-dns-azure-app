@@ -6,6 +6,7 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    labels: [dependencies, patch]
     groups:
       python-dependencies:
         patterns: ["*"]
@@ -14,6 +15,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    labels: [dependencies, patch]
     groups:
       github-actions:
         patterns: ["*"]

@@ -1,6 +1,6 @@
 # dynamic-dns-azure-app
 
-Routes: `GET /api/update` (key auth) · `GET /api/ready` (key auth, checks DNS zone access) · `GET /api/health` (anonymous, returns `{status, commit, python}`)
+Routes: `GET /api/update` (key auth) · `GET /api/ready` (key auth, checks DNS zone access) · `GET /api/health` (anonymous, returns `{status, version, commit, python}`)
 
 ## Query parameters
 
@@ -22,14 +22,8 @@ AZURE_SUBSCRIPTION_ID   # optional — auto-discovered via managed identity if a
 
 ## Deploy
 
-Every merge to `main` runs the checks, deploys to Azure, then verifies the live app (`scripts/smoke_test.sh`):
-the new commit must answer on `/api/health`, `/api/ready` must pass, and a real update and clear against the
-scratch record `ddns-ci` must succeed. The function key is read at run time with `az`, never stored as a secret.
-
-**Rollback:** Actions > Deploy > Run workflow, with `ref` set to an earlier commit SHA or tag. It redeploys and
-verifies that version.
-
-`scripts/test_live.sh` runs the same style of checks by hand against any URL (see `env.example`).
+Every merge to `main` is checked, deployed, verified against the live app and released as `vX.Y.Z`.
+Rollback, versioning rules and the smoke test: [docs/deployment.md](docs/deployment.md).
 
 ## Monitoring
 
