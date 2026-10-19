@@ -1,0 +1,22 @@
+name: Audit
+
+# Known-vulnerability check on the locked dependencies. Weekly, so new advisories surface without
+# failing unrelated PRs, and on any PR that changes the lockfile.
+on:
+  schedule:
+    - cron: "0 14 * * 1"
+  pull_request:
+    paths:
+      - uv.lock
+      - pyproject.toml
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - run: uv audit --locked

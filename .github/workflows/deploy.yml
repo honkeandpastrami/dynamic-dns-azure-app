@@ -40,6 +40,11 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
 
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Export pinned production requirements (the Azure remote build installs from this)
+        run: uv export --no-dev --frozen --no-hashes -o src/requirements.txt
+
       - name: Stamp build info
         id: stamp
         run: |

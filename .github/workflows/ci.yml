@@ -17,10 +17,8 @@ jobs:
 
       - run: uv sync --locked
 
-      - name: Deployed requirements match the lockfile
-        run: |
-          uv export --no-dev --frozen --no-hashes -o /tmp/requirements.txt
-          diff <(grep -v '^#' /tmp/requirements.txt) <(grep -v '^#' src/requirements.txt)
+      - name: Production requirements export cleanly
+        run: uv export --no-dev --frozen --no-hashes -o "$RUNNER_TEMP/requirements.txt"
 
       - name: Lint workflows and scripts
         run: uvx --from actionlint-py actionlint

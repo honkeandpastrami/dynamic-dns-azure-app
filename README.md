@@ -44,9 +44,9 @@ uv run ruff check . && uv run ruff format --check . && uv run ty check src && uv
 
 Tests enforce a 90% coverage gate (`pyproject.toml`).
 
-To update `src/requirements.txt` after changing dependencies in `pyproject.toml`:
+Dependencies are pinned in `uv.lock`. `src/requirements.txt` is generated from it at deploy time (not committed),
+so Dependabot's lockfile-only updates need no follow-up. To add or upgrade:
 ```bash
-uv lock
-uv export --no-dev --frozen --no-hashes -o src/requirements.txt
+uv add <package>      # or: uv lock --upgrade
+uv audit              # known-vulnerability check, also run weekly in CI
 ```
-CI fails if `uv.lock` or `src/requirements.txt` is out of date.

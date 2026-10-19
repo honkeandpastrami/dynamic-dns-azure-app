@@ -210,3 +210,4 @@ __marimo__/
 
 # Stamped by the deploy workflow
 src/build.json
+src/requirements.txt
