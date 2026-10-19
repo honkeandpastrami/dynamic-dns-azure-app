@@ -40,3 +40,11 @@ AppTraces
 | where e.outcome == "error"
 | project TimeGenerated, domain = tostring(e.domain), action = tostring(e.action), correlation_id = tostring(e.correlation_id)
 | order by TimeGenerated desc
+
+// --- Platform request records (AppRequests): every HTTP invocation the host served, incl. /api/health
+// (needs host.json Host.Results = Information). Requests that never reach the host do not appear here;
+// compare platform metric OnDemandFunctionExecutionCount against probes sent (see docs/).
+AppRequests
+| summarize requests = count(), failed = countif(Success == false), p95_ms = percentile(DurationMs, 95)
+    by day = bin(TimeGenerated, 1d), Name, ResultCode
+| order by day desc
