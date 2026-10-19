@@ -33,3 +33,9 @@ class TestGetSubscriptionId:
             mock_client_class.return_value.subscriptions.list.return_value = []
             with patch.dict("os.environ", {}, clear=True), pytest.raises(RuntimeError, match="No subscriptions"):
                 get_subscription_id(credential)
+
+    def test_raises_when_subscription_has_no_id(self):
+        with patch("dns.client.SubscriptionClient") as mock_client_class:
+            mock_client_class.return_value.subscriptions.list.return_value = [MagicMock(subscription_id=None)]
+            with patch.dict("os.environ", {}, clear=True), pytest.raises(RuntimeError, match="no id"):
+                get_subscription_id(MagicMock())

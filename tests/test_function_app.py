@@ -91,12 +91,12 @@ class TestUpdate:
         assert response.status_code == 200
         args = dns_client.record_sets.create_or_update.call_args[0]
         assert args[2:4] == ("home", "A")
-        assert args[4]["arecords"] == [{"ipv4_address": "203.0.113.7"}]
+        assert args[4].a_records[0].ipv4_address == "203.0.113.7"
 
     def test_explicit_ip_wins_over_header(self, dns_client):
         call({"domain": "home", "ip": "1.2.3.4"}, {"X-Forwarded-For": "9.9.9.9:1"})
         args = dns_client.record_sets.create_or_update.call_args[0]
-        assert args[4]["arecords"] == [{"ipv4_address": "1.2.3.4"}]
+        assert args[4].a_records[0].ipv4_address == "1.2.3.4"
 
     def test_whitespace_around_ip_is_tolerated(self, dns_client):
         assert call({"domain": "home", "ip": " 1.2.3.4 "}).status_code == 200

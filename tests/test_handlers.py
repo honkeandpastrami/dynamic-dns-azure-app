@@ -118,9 +118,10 @@ class TestUpdateDnsRecords:
         responses, failed = update_dns_records(dns_client, "rg", "zone.com", "test", "1.2.3.4", None, False)
         assert not failed
         assert any("Updated A record" in r for r in responses)
-        dns_client.record_sets.create_or_update.assert_called_once_with(
-            "rg", "zone.com", "test", "A", {"ttl": 300, "arecords": [{"ipv4_address": "1.2.3.4"}]}
-        )
+        dns_client.record_sets.create_or_update.assert_called_once()
+        args = dns_client.record_sets.create_or_update.call_args[0]
+        assert args[:4] == ("rg", "zone.com", "test", "A")
+        assert args[4].a_records[0].ipv4_address == "1.2.3.4"
 
     def test_update_ipv6_success(self):
         dns_client = MagicMock()
@@ -173,7 +174,7 @@ class TestUpdateDnsRecords:
         update_dns_records(dns_client, "rg", "zone.com", "test", "1.2.3.4", None, False)
         call_args = dns_client.record_sets.create_or_update.call_args
         record_set = call_args[0][4]
-        assert record_set["ttl"] == 300
+        assert record_set.ttl == 300
 
 
 class TestBuildResponse:

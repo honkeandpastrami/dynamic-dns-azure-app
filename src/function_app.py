@@ -6,6 +6,7 @@ import platform
 import time
 import uuid
 from pathlib import Path
+from typing import Any
 
 import azure.functions as func
 
@@ -22,7 +23,7 @@ BUILD_INFO_PATH = Path(__file__).parent / "build.json"
 app = func.FunctionApp()
 
 
-def load_build_info():
+def load_build_info() -> dict[str, Any]:
     """Version and commit stamped into build.json at deploy time; absent in local dev."""
     try:
         return json.loads(BUILD_INFO_PATH.read_text())
@@ -30,14 +31,14 @@ def load_build_info():
         return {}
 
 
-def configure_telemetry():
+def configure_telemetry() -> None:
     set_defaults(version=load_build_info().get("version", "dev"))
 
 
 configure_telemetry()
 
 
-def json_response(body, status_code=200):
+def json_response(body: dict[str, Any], status_code: int = 200) -> func.HttpResponse:
     return func.HttpResponse(json.dumps(body), status_code=status_code, mimetype="application/json")
 
 
@@ -57,7 +58,7 @@ def health(req: func.HttpRequest) -> func.HttpResponse:
 @app.route(route="ready")
 def ready(req: func.HttpRequest) -> func.HttpResponse:
     """Authenticated deep check: proves the managed identity can read the DNS zone."""
-    if not all([RESOURCE_GROUP_NAME, DNS_ZONE_NAME]):
+    if not RESOURCE_GROUP_NAME or not DNS_ZONE_NAME:
         return json_response({"status": "KO", "reason": "config"}, 500)
     try:
         create_dns_client().zones.get(RESOURCE_GROUP_NAME, DNS_ZONE_NAME)
@@ -73,7 +74,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     correlation_id = str(uuid.uuid4())
     logging.info(f"[{correlation_id}] Dynamic DNS update function processed a request.")
 
-    if not all([RESOURCE_GROUP_NAME, DNS_ZONE_NAME]):
+    if not RESOURCE_GROUP_NAME or not DNS_ZONE_NAME:
         return reject(req, correlation_id, 500, "config", "Configuration error: Missing required environment variables")
 
     record_set_name = req.params.get("domain")

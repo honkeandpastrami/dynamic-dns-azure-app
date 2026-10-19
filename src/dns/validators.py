@@ -2,7 +2,7 @@ import ipaddress
 import re
 
 
-def validate_ip_address(ip_str):
+def validate_ip_address(ip_str: str | None) -> bool:
     if not ip_str or not isinstance(ip_str, str):
         return False
     try:
@@ -12,7 +12,7 @@ def validate_ip_address(ip_str):
         return False
 
 
-def validate_domain(domain):
+def validate_domain(domain: str | None) -> bool:
     if not domain or not isinstance(domain, str):
         return False
 
