@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Apply infra/main.bicep (idempotent). Needs az login. `--what-if` previews and changes nothing.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+rg=${RESOURCE_GROUP:-<resource-group>}
+
+az deployment group create -g "$rg" -f infra/main.bicep "$@" --query 'properties.provisioningState' -o tsv

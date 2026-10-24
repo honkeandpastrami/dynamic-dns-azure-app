@@ -24,6 +24,7 @@ AZURE_SUBSCRIPTION_ID   # optional — auto-discovered via managed identity if a
 
 Every merge to `main` is checked, deployed, verified against the live app and released as `vX.Y.Z`.
 Rollback, versioning rules and the smoke test: [docs/deployment.md](docs/deployment.md).
+Azure configuration (instance cap, App Insights, role) as Bicep: [docs/infrastructure.md](docs/infrastructure.md).
 
 ## Monitoring
 
