@@ -22,7 +22,7 @@
 - User-assigned identity `<identity>`. It is also the pipeline's login: its federated credential trusts the `production` environment of this repo. Roles: Website Contributor on the site, Storage Blob Data Contributor on the deployment container. The app's own system-assigned identity has DNS Zone Contributor on the zone.
 - Custom hostname binding `ddns.example.com`. Its managed certificate is only referenced (see below).
 - The alerts (`ops/alerts.bicep`, as a module): the 5xx log alert and the availability test with its alert. And the workbook.
-- All six app settings: `AZURE_DNS_ZONE`, `AZURE_RESOURCE_GROUP`, `AZURE_SUBSCRIPTION_ID`, the App Insights connection string, and the two storage connection strings (`AzureWebJobsStorage`, `DEPLOYMENT_STORAGE_CONNECTION_STRING`). The storage string is built from the account key at deploy time, so no secret is in the repo. Values were checked equal to the live ones before this was written.
+- All seven app settings: `AZURE_DNS_ZONE`, `AZURE_RESOURCE_GROUP`, `AZURE_SUBSCRIPTION_ID`, the App Insights connection string, and the host storage connection through the user-assigned identity (`AzureWebJobsStorage__accountName`, `__credential`, `__clientId`). No account key is used by the app or the template. The identity has Storage Blob Data Owner and Storage Table Data Contributor on the storage account, the documented roles for host storage. The old `DEPLOYMENT_STORAGE_CONNECTION_STRING` was dropped: nothing in the repo read it and deployment storage authenticates with the identity.
 
 The instance cap has a comment in the file: 3 caused [the 2026-10-18 outage](incident-2026-10-18-instance-cap.md).
 
@@ -42,12 +42,12 @@ The Azure docs say the update API replaces the entire app settings resource ([fu
 
 By hand, not from the pipeline: an infra change should be a deliberate act. It was applied once, on 2026-10-24, from the PR branch.
 
-Needs: the right to list the storage account's keys (the template reads key 1 to build the connection string), plus write access on the group and on role assignments.
+Needs: write access on the group and on role assignments.
 
 1. `az login`, then `az account set --subscription <subscription-id>`.
 2. `scripts/deploy-infra --what-if`. A clean result is only the noise listed above (plus `serializedData` on the workbook and removed default properties on the blob service and container). Anything else is drift: stop and look.
 3. `scripts/deploy-infra`. It prints `Succeeded`.
-4. Check: `curl https://ddns.example.com/api/health` returns 200 and `/api/ready` returns 200 with a function key (401 without); `az functionapp config appsettings list -g <resource-group> -n <function-app> --query '[].name'` lists the six names; run the next pipeline deploy (it uses the federated credential).
+4. Check: `curl https://ddns.example.com/api/health` returns 200 and `/api/ready` returns 200 with a function key (401 without); `az functionapp config appsettings list -g <resource-group> -n <function-app> --query '[].name'` lists the seven names; run the next pipeline deploy (it uses the federated credential).
 
 Recovery: check out the previous version of `infra/` from git and apply it the same way.
 

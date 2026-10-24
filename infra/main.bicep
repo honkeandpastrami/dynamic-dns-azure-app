@@ -33,11 +33,11 @@ var websiteRoleAssignmentName = '<guid>'
 var blobContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 var blobRoleAssignmentName = '<guid>'
 
-// The app's storage connection string, built from the account key at deploy time so no secret is in the repo.
-// The live app uses the same string for both settings below.
-var storageConnectionString = 'DefaultEndpointsProtocol=https;AccountName=${storageAccountName};AccountKey=${storageAccount.listKeys().keys[0].value};EndpointSuffix=${environment().suffixes.storage}'
+// Host storage (AzureWebJobsStorage) through the identity: Blob Data Owner is the documented minimum, Table Data
+// Contributor lets the host write diagnostic events.
+var blobOwnerRoleId = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
+var tableContributorRoleId = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
 
-// The zone only, never its records: the router updates the `home` record through the app.
 resource dnsZone 'Microsoft.Network/dnsZones@2018-05-01' = {
   name: dnsZoneName
   location: 'global'
@@ -172,8 +172,10 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
         { name: 'AZURE_DNS_ZONE', value: dnsZoneName }
         { name: 'AZURE_RESOURCE_GROUP', value: resourceGroup().name }
         { name: 'AZURE_SUBSCRIPTION_ID', value: subscription().subscriptionId }
-        { name: 'AzureWebJobsStorage', value: storageConnectionString }
-        { name: 'DEPLOYMENT_STORAGE_CONNECTION_STRING', value: storageConnectionString }
+        // Host storage through the user-assigned identity, no account key.
+        { name: 'AzureWebJobsStorage__accountName', value: storageAccountName }
+        { name: 'AzureWebJobsStorage__credential', value: 'managedidentity' }
+        { name: 'AzureWebJobsStorage__clientId', value: userAssignedIdentity.properties.clientId }
       ]
     }
     functionAppConfig: {
@@ -275,5 +277,25 @@ resource workbook 'Microsoft.Insights/workbooks@2023-06-01' = {
     category: 'workbook'
     sourceId: workspace.id
     serializedData: loadTextContent('../ops/workbook.json')
+  }
+}
+
+resource hostBlobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(storageAccount.id, userAssignedIdentity.id, blobOwnerRoleId)
+  scope: storageAccount
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobOwnerRoleId)
+    principalId: userAssignedIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource hostTableRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(storageAccount.id, userAssignedIdentity.id, tableContributorRoleId)
+  scope: storageAccount
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', tableContributorRoleId)
+    principalId: userAssignedIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
   }
 }
