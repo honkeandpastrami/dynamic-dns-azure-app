@@ -56,8 +56,9 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     supportsHttpsTrafficOnly: true
     allowBlobPublicAccess: false
     allowCrossTenantReplication: false
-    // The two storage app settings use the account key, so this must stay true until they move to identity.
-    allowSharedKeyAccess: true
+    // Everything reaches the account through Entra ID (the host through the user-assigned identity, the pipeline and
+    // CLI through role assignments). The account key is rejected.
+    allowSharedKeyAccess: false
     defaultToOAuthAuthentication: true
     publicNetworkAccess: 'Enabled'
     networkAcls: {
