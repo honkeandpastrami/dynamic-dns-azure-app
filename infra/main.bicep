@@ -1,7 +1,6 @@
 // The Azure configuration of <function-app>, matched to the live state (`scripts/deploy-infra --what-if`
 // should show no changes). Not managed here: the DNS zone and its records, the storage account, the user-assigned
-// identity, the custom hostname and certificate, app settings (two hold storage secrets), and the alerts
-// (ops/alerts.bicep). Details: docs/infrastructure.md.
+// identity, the custom hostname and certificate, and the alerts (ops/alerts.bicep). Details: docs/infrastructure.md.
 
 param location string = '<region>'
 param functionAppName string = '<function-app>'
@@ -26,8 +25,16 @@ param retentionInDays int = 90
 var dnsZoneContributorRoleId = 'befefa01-2a29-4197-83a8-272ff33ce314'
 var dnsRoleAssignmentName = '<guid>'
 
+// The app's storage connection string, built from the account key at deploy time so no secret is in the repo.
+// The live app uses the same string for both settings below.
+var storageConnectionString = 'DefaultEndpointsProtocol=https;AccountName=${storageAccountName};AccountKey=${storageAccount.listKeys().keys[0].value};EndpointSuffix=${environment().suffixes.storage}'
+
 resource dnsZone 'Microsoft.Network/dnsZones@2018-05-01' existing = {
   name: dnsZoneName
+}
+
+resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
+  name: storageAccountName
 }
 
 resource userAssignedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
@@ -102,6 +109,17 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
     clientAffinityEnabled: false
     publicNetworkAccess: 'Enabled'
     keyVaultReferenceIdentity: 'SystemAssigned'
+    siteConfig: {
+      // These replace the app's whole settings list on every deploy: a setting not listed here is removed.
+      appSettings: [
+        { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
+        { name: 'AZURE_DNS_ZONE', value: dnsZoneName }
+        { name: 'AZURE_RESOURCE_GROUP', value: resourceGroup().name }
+        { name: 'AZURE_SUBSCRIPTION_ID', value: subscription().subscriptionId }
+        { name: 'AzureWebJobsStorage', value: storageConnectionString }
+        { name: 'DEPLOYMENT_STORAGE_CONNECTION_STRING', value: storageConnectionString }
+      ]
+    }
     functionAppConfig: {
       deployment: {
         storage: {
