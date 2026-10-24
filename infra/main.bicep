@@ -1,6 +1,6 @@
 // The Azure configuration of <function-app>, matched to the live state (`scripts/deploy-infra --what-if`
-// should show no changes). Not managed here: the DNS zone and its records, the storage account, the user-assigned
-// identity, the custom hostname and certificate, and the alerts (ops/alerts.bicep). Details: docs/infrastructure.md.
+// should show no changes). Not managed here: DNS records (the router changes them at runtime). Details:
+// docs/infrastructure.md.
 
 param location string = '<region>'
 param functionAppName string = '<function-app>'
@@ -11,6 +11,7 @@ param storageAccountName string = '<storage-account>'
 param deploymentContainerName string = '<deployment-container>'
 param userAssignedIdentityName string = '<identity>'
 param dnsZoneName string = 'example.com'
+param customHostname string = 'ddns.example.com'
 
 // Flex Consumption runs Python HTTP at concurrency 1 per instance, so this is also the number of concurrent
 // requests. 3 caused the 2026-10-18 outage (docs/incident-2026-10-18-instance-cap.md); 10 is a judgment call
@@ -25,20 +26,75 @@ param retentionInDays int = 90
 var dnsZoneContributorRoleId = 'befefa01-2a29-4197-83a8-272ff33ce314'
 var dnsRoleAssignmentName = '<guid>'
 
+// The user-assigned identity is also the pipeline's login (GitHub OIDC). Built-in roles; the assignments already
+// exist under these names.
+var websiteContributorRoleId = 'de139f84-1756-47ae-9be6-808fbbe84772'
+var websiteRoleAssignmentName = '<guid>'
+var blobContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
+var blobRoleAssignmentName = '<guid>'
+
 // The app's storage connection string, built from the account key at deploy time so no secret is in the repo.
 // The live app uses the same string for both settings below.
 var storageConnectionString = 'DefaultEndpointsProtocol=https;AccountName=${storageAccountName};AccountKey=${storageAccount.listKeys().keys[0].value};EndpointSuffix=${environment().suffixes.storage}'
 
-resource dnsZone 'Microsoft.Network/dnsZones@2018-05-01' existing = {
+// The zone only, never its records: the router updates the `home` record through the app.
+resource dnsZone 'Microsoft.Network/dnsZones@2018-05-01' = {
   name: dnsZoneName
+  location: 'global'
 }
 
-resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
+resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: storageAccountName
+  location: location
+  kind: 'StorageV2'
+  sku: {
+    name: 'Standard_LRS'
+  }
+  properties: {
+    accessTier: 'Hot'
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+    allowBlobPublicAccess: false
+    allowCrossTenantReplication: false
+    // The two storage app settings use the account key, so this must stay true until they move to identity.
+    allowSharedKeyAccess: true
+    defaultToOAuthAuthentication: true
+    publicNetworkAccess: 'Enabled'
+    networkAcls: {
+      bypass: 'AzureServices'
+      defaultAction: 'Allow'
+      // Added by Defender for Storage; omitting it here would remove it on deploy.
+      resourceAccessRules: [
+        {
+          resourceId: '/subscriptions/${subscription().subscriptionId}/providers/Microsoft.Security/datascanners/StorageDataScanner'
+          tenantId: subscription().tenantId
+        }
+      ]
+    }
+  }
+
+  resource blobService 'blobServices' = {
+    name: 'default'
+
+    resource deploymentContainer 'containers' = {
+      name: deploymentContainerName
+    }
+  }
 }
 
-resource userAssignedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = {
+resource userAssignedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   name: userAssignedIdentityName
+  location: location
+
+  // Lets the deploy workflow log in as this identity (environment `production` of this repo).
+  resource githubLogin 'federatedIdentityCredentials' = {
+    name: '<federated-credential>'
+    properties: {
+      issuer: 'https://token.actions.githubusercontent.com'
+      subject: 'repo:honkeandpastrami/dynamic-dns-azure-app:environment:production'
+      audiences: ['api://AzureADTokenExchange']
+    }
+  }
 }
 
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
@@ -156,5 +212,66 @@ resource dnsRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', dnsZoneContributorRoleId)
     principalId: functionApp.identity.principalId
     principalType: 'ServicePrincipal'
+  }
+}
+
+// The identity deploys code to the site (pipeline) ...
+resource websiteRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: websiteRoleAssignmentName
+  scope: functionApp
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', websiteContributorRoleId)
+    principalId: userAssignedIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// ... and the platform reads the deployment package with it (functionAppConfig.deployment.storage above).
+resource blobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: blobRoleAssignmentName
+  scope: storageAccount::blobService::deploymentContainer
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobContributorRoleId)
+    principalId: userAssignedIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Custom hostname with a free App Service managed certificate. The certificate is only read: Azure rejects creating
+// or updating it through this endpoint on a Flex Consumption plan ("use Microsoft.Web/sites/certificates"), and that
+// endpoint cannot read the existing one. It was created in the portal; renewal is automatic. The DNS records it
+// needs (CNAME `ddns`, TXT `asuid.ddns`) are records, so they stay outside Bicep.
+resource certificate 'Microsoft.Web/certificates@2024-04-01' existing = {
+  name: '${customHostname}-${functionAppName}'
+}
+
+resource hostnameBinding 'Microsoft.Web/sites/hostNameBindings@2024-04-01' = {
+  parent: functionApp
+  name: customHostname
+  properties: {
+    hostNameType: 'Verified'
+    sslState: 'SniEnabled'
+    thumbprint: certificate.properties.thumbprint
+  }
+}
+
+module alerts '../ops/alerts.bicep' = {
+  name: 'alerts'
+  params: {
+    workspaceId: workspace.id
+    location: location
+  }
+}
+
+// Generated by ops/build_workbook.py (CI checks it is current). The id is fixed so a deploy updates in place.
+resource workbook 'Microsoft.Insights/workbooks@2023-06-01' = {
+  name: '<guid>'
+  location: location
+  kind: 'shared'
+  properties: {
+    displayName: '<function-app>'
+    category: 'workbook'
+    sourceId: workspace.id
+    serializedData: loadTextContent('../ops/workbook.json')
   }
 }

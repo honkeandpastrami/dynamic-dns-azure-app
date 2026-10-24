@@ -1,6 +1,7 @@
 """Generate ops/workbook.json (an Azure Workbook gallery template) from the panels below.
 
-Run `python3 ops/build_workbook.py` after editing; commit both files. Deploy with `scripts/deploy-workbook`.
+Run `python3 ops/build_workbook.py` after editing; commit both files.
+Deployed by infra/main.bicep (scripts/deploy-infra).
 """
 
 import json

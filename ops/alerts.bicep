@@ -1,9 +1,9 @@
-// Alerts for <function-app>. Deploy with scripts/deploy-alerts. Design: docs/monitoring.md.
+// Alerts for <function-app>. Deployed by infra/main.bicep (scripts/deploy-infra). Design: docs/monitoring.md.
 // Traffic is one home router, so the alert is deliberately coarse: any single 5xx counts.
 
 param workspaceId string
 param alertEmail string = 'alerts@example.com'
-// The app's region (the resource group's can differ); scripts/deploy-alerts reads it from Application Insights.
+// The app's region (the resource group's can differ); infra/main.bicep passes it.
 param location string
 
 resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {

@@ -10,7 +10,7 @@
 Panels: requests by outcome, error rate, requests by domain/action (real clients), p50/p95 latency, rejection reasons and senders, failed updates, platform requests. A time-range parameter drives all of them.
 
 - Source: `ops/build_workbook.py` generates `ops/workbook.json`. Edit the script, run `python3 ops/build_workbook.py`, commit both (CI fails if they differ).
-- Deploy (create or update, idempotent): `scripts/deploy-workbook` (needs `az login`). It prints the portal link.
+- Deployed with the rest of the infrastructure by `scripts/deploy-infra` ([infrastructure.md](infrastructure.md)).
 - Every query was run against the workspace before deploying. The rendered layout was not checked in the portal by the author.
 
 ## Ad-hoc queries
@@ -19,7 +19,7 @@ Panels: requests by outcome, error rate, requests by domain/action (real clients
 
 ## Alerts
 
-Defined in `ops/alerts.bicep`; apply with `scripts/deploy-alerts` (needs `az login`; `--what-if` previews). Emails go to `alerts@example.com` through action group `ddns-alerts` (the address must be verified once).
+Defined in `ops/alerts.bicep`, deployed by `scripts/deploy-infra`. Emails go to `alerts@example.com` through action group `ddns-alerts` (the address must be verified once).
 
 - **`ddns-server-error`:** fires when any `AppRequests` row has `Success == false` or a status >= 500, checked every 6 h over the last 6 h. Baseline over 30 days: 0, so a single event is abnormal. `Success` is true for a 400, so the status code is matched too.
 - **Not alerted on:** 4xx (bad input), and exceptions (about 1 a day of `ConnectionAbortedException: The request stream was aborted` from the host's gRPC channel, so it would email daily).
