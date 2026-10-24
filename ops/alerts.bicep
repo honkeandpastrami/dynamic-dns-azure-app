@@ -5,6 +5,8 @@ param workspaceId string
 param alertEmail string = 'alerts@example.com'
 // The app's region (the resource group's can differ); infra/main.bicep passes it.
 param location string
+param appInsightsId string
+param healthUrl string
 
 resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
   name: 'ddns-alerts'
@@ -52,5 +54,67 @@ resource errorAlert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
     actions: {
       actionGroups: [actionGroup.id]
     }
+  }
+}
+
+// Availability probe: GET /api/health every 15 min from three locations. This is what catches a hang like
+// 2026-10-18 (docs/incident-2026-10-18-instance-cap.md), which never reaches the app and so never logs a 5xx.
+resource healthTest 'Microsoft.Insights/webtests@2022-06-15' = {
+  name: 'ddns-health'
+  location: location
+  kind: 'standard'
+  tags: {
+    'hidden-link:${appInsightsId}': 'Resource'
+  }
+  properties: {
+    Name: 'ddns-health'
+    SyntheticMonitorId: 'ddns-health'
+    Description: 'GET /api/health, expects 200 and "status": "OK"'
+    Kind: 'standard'
+    Enabled: true
+    Frequency: 900
+    Timeout: 30
+    RetryEnabled: true
+    Locations: [
+      { Id: 'us-ca-sjc-azr' }
+      { Id: 'us-fl-mia-edge' }
+      { Id: 'us-va-ash-azr' }
+    ]
+    Request: {
+      RequestUrl: healthUrl
+      HttpVerb: 'GET'
+      FollowRedirects: false
+      ParseDependentRequests: false
+    }
+    ValidationRules: {
+      ExpectedHttpStatusCode: 200
+      SSLCheck: true
+    }
+  }
+}
+
+resource healthDown 'Microsoft.Insights/metricAlerts@2018-03-01' = {
+  name: 'ddns-health-down'
+  location: 'global'
+  tags: {
+    'hidden-link:${appInsightsId}': 'Resource'
+    'hidden-link:${healthTest.id}': 'Resource'
+  }
+  properties: {
+    description: '/api/health failed from at least 2 of 3 locations. See docs/incident-2026-10-18-instance-cap.md.'
+    severity: 1
+    enabled: true
+    evaluationFrequency: 'PT1H'
+    windowSize: 'PT12H'
+    scopes: [healthTest.id, appInsightsId]
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.WebtestLocationAvailabilityCriteria'
+      webTestId: healthTest.id
+      componentId: appInsightsId
+      failedLocationCount: 2
+    }
+    actions: [
+      { actionGroupId: actionGroup.id }
+    ]
   }
 }

@@ -260,6 +260,8 @@ module alerts '../ops/alerts.bicep' = {
   params: {
     workspaceId: workspace.id
     location: location
+    appInsightsId: appInsights.id
+    healthUrl: 'https://${customHostname}/api/health'
   }
 }
 
