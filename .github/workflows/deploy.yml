@@ -22,6 +22,8 @@ env:
   APP_NAME: <function-app>
   RESOURCE_GROUP: <resource-group>
   BASE_URL: https://ddns.example.com
+  STORAGE_ACCOUNT: <storage-account>
+  DEPLOY_CONTAINER: <deployment-container>
 
 jobs:
   check:
@@ -138,6 +140,30 @@ jobs:
 
       - name: Smoke test the live app
         run: scripts/smoke_test.sh "$BASE_URL" "$FUNCTION_KEY" "${{ needs.build.outputs.commit }}" "${{ needs.build.outputs.version }}"
+
+  # Housekeeping, after the new version is verified live. It does not gate the release: a failure here is
+  # visible but only means old packages stay a little longer.
+  prune:
+    runs-on: ubuntu-latest
+    needs: [build, verify]
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Delete old deployment packages, keep the newest 3
+        run: scripts/prune-packages "$STORAGE_ACCOUNT" "$DEPLOY_CONTAINER" 3
 
   release:
     runs-on: ubuntu-latest

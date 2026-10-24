@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Delete old deployment packages (*.zip) from the Flex Consumption deployment container, keeping the newest N.
+# Usage: scripts/prune-packages <storage-account> <container> [keep=3]. Needs az login (data-plane role on the container).
+# Only .zip blobs are touched; the newest one is the package the app runs from.
+set -euo pipefail
+
+account=${1:?storage account}
+container=${2:?container}
+keep=${3:-3}
+
+blobs=$(az storage blob list --account-name "$account" -c "$container" --auth-mode login -o json)
+old=$(jq -r --argjson keep "$keep" \
+    '[.[] | select(.name | endswith(".zip"))] | sort_by(.properties.lastModified) | reverse | .[$keep:][].name' <<< "$blobs")
+
+if [ -z "$old" ]; then
+    echo "nothing to delete (keeping the newest $keep)"
+    exit 0
+fi
+while IFS= read -r name; do
+    echo "deleting $name"
+    az storage blob delete --account-name "$account" -c "$container" -n "$name" --auth-mode login
+done <<< "$old"

@@ -23,10 +23,12 @@ jobs:
       - name: Lint workflows and scripts
         run: |
           uvx --from actionlint-py actionlint
-          shellcheck scripts/smoke_test.sh scripts/tests/*.sh scripts/version scripts/release-version scripts/deploy-infra
+          shellcheck scripts/smoke_test.sh scripts/tests/*.sh scripts/version scripts/release-version scripts/deploy-infra scripts/prune-packages
 
       - name: Script tests
-        run: scripts/tests/release-version.sh
+        run: |
+          scripts/tests/release-version.sh
+          scripts/tests/prune-packages.sh
 
       - name: Bicep templates compile
         run: |
