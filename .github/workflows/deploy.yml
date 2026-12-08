@@ -46,7 +46,7 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0 # the version comes from the tags and the merged PRs since the last one
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Export pinned production requirements (the Azure remote build installs from this)
         run: uv export --no-dev --frozen --no-hashes -o src/requirements.txt
