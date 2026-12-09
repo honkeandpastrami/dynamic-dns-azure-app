@@ -45,20 +45,23 @@ expect_version 1.0.0
 merge
 expect 1.1.0                   # no label: minor
 expect_version '1.0.0-dev.1+g*'
-merge patch
+merge release:patch
 expect 1.1.0                   # the largest bump since the last release
 git tag -a v1.1.0 -m v1.1.0
-merge patch
+merge release:patch
 expect 1.1.1
-merge major patch
+merge release:major release:patch
 expect 2.0.0
 git tag -a v2.0.0 -m v2.0.0
-author='dependabot[bot]' merge major dependencies
+author='dependabot[bot]' merge release:major dependencies
 expect 2.0.1                   # dependabot: always a patch, whatever its labels
-author='dependabot[bot]' merge minor
+author='dependabot[bot]' merge release:minor
 expect 2.0.1
 author='dependabot[bot]' merge
 expect 2.0.1
 merge
 expect 2.1.0                   # anyone else's pull request still counts
+git tag -a v2.1.0 -m v2.1.0
+merge release:minor release:patch
+expect 2.2.0                   # release:minor beats release:patch
 echo "release-version: ok"

@@ -24,12 +24,12 @@ deploy stamps it into `src/build.json`. The PR's labels pick the bump:
 
 | Label | Bump | Example |
 |---|---|---|
-| none | minor | 1.4.0 -> 1.5.0 |
-| `patch` | patch | 1.4.0 -> 1.4.1 |
-| `major` | major | 1.4.0 -> 2.0.0 |
+| `release:major` | major | 1.4.0 -> 2.0.0 |
+| `release:minor` or none | minor | 1.4.0 -> 1.5.0 |
+| `release:patch` | patch | 1.4.0 -> 1.4.1 |
 
-- `major` beats `patch` on one PR. Labels are read when the deploy runs, so they can change up to the merge.
-- Dependabot PRs are always a patch, whatever their labels (it adds `major` or `minor` itself to semver updates).
+- The largest bump wins on one PR. Labels are read when the deploy runs, so they can change up to the merge.
+- Dependabot PRs are always a patch, whatever their labels.
 - The first release (no tag yet) is `1.0.0`.
 - If several PRs merge while a deploy is running, the next release covers them all.
 - A deploy that fails verification leaves no tag, and running it again picks the same version.
