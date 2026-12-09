@@ -43,5 +43,4 @@ Dependencies are pinned in `uv.lock`. `src/requirements.txt` is generated from i
 so Dependabot's lockfile-only updates need no follow-up. To add or upgrade:
 ```bash
 uv add <package>      # or: uv lock --upgrade
-uv audit              # known-vulnerability check, also run weekly in CI
 ```

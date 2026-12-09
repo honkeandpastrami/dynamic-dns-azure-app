@@ -29,7 +29,7 @@ deploy stamps it into `src/build.json`. The PR's labels pick the bump:
 | `major` | major | 1.4.0 -> 2.0.0 |
 
 - `major` beats `patch` on one PR. Labels are read when the deploy runs, so they can change up to the merge.
-- Dependabot PRs carry `patch`.
+- Dependabot PRs are always a patch, whatever their labels (it adds `major` or `minor` itself to semver updates).
 - The first release (no tag yet) is `1.0.0`.
 - If several PRs merge while a deploy is running, the next release covers them all.
 - A deploy that fails verification leaves no tag, and running it again picks the same version.
