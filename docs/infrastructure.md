@@ -4,7 +4,7 @@
 
 ## Parameters
 
-Required: `functionAppName`, `planName`, `storageAccountName`, `dnsZoneName`, `alertEmail`, `githubRepository` (`owner/name` of the repository that calls the deploy workflow; see [deployment.md](deployment.md)). The rest have defaults; see the top of `infra/main.bicep`. To adopt resources created by hand, pass their existing names, role assignment and workbook GUIDs included, so a deploy updates them in place instead of creating duplicates. `--what-if` shows whether it would.
+Required: `functionAppName`, `planName`, `storageAccountName`, `dnsZoneName`, `alertEmail`, `githubRepository` (the repository that calls the deploy workflow, as GitHub's OIDC `sub` claim names it: `owner@owner-id/name@repo-id` for repositories created after 2026-07-15, `owner/name` before; IDs from `gh api repos/OWNER/NAME --jq '.owner.id, .id'`; see [deployment.md](deployment.md)). The rest have defaults; see the top of `infra/main.bicep`. To adopt resources created by hand, pass their existing names, role assignment and workbook GUIDs included, so a deploy updates them in place instead of creating duplicates. `--what-if` shows whether it would.
 
 ## Check for drift
 

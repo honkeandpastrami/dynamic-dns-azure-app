@@ -17,8 +17,9 @@ param dnsZoneName string
 param customHostname string = ''
 param alertEmail string
 
-// GitHub OIDC: the repository whose deploy workflow logs in as the user-assigned identity, as owner/name. It is the
-// repository that calls the reusable deploy workflow, and the login is allowed from its `githubEnvironment` only.
+// GitHub OIDC: the repository whose deploy workflow logs in as the user-assigned identity, as it appears in GitHub's
+// `sub` claim: `owner@owner-id/name@repo-id` for repositories created after 2026-07-15 (or opted in to immutable
+// subject claims), `owner/name` before. The login is allowed from its `githubEnvironment` only.
 param githubRepository string
 param githubEnvironment string = 'production'
 param federatedCredentialName string = 'github-${uniqueString(githubRepository)}'
