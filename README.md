@@ -39,7 +39,7 @@ uv run ruff check . && uv run ruff format --check . && uv run ty check src && uv
 
 Tests enforce a 90% coverage gate (`pyproject.toml`).
 
-Dependencies are pinned in `uv.lock`. `src/requirements.txt` is generated from it at deploy time (not committed),
+Dependencies are pinned in `uv.lock`. `src/requirements.txt` is generated from it at release time (not committed),
 so Dependabot's lockfile-only updates need no follow-up. To add or upgrade:
 ```bash
 uv add <package>      # or: uv lock --upgrade

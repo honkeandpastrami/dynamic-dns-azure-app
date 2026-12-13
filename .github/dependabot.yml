@@ -13,7 +13,7 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
     labels: [dependencies, "release:patch"]
-  # Only uv.lock: src/requirements.txt is generated from it at deploy time.
+  # Only uv.lock: src/requirements.txt is generated from it at release time.
   - package-ecosystem: uv
     directory: /
     versioning-strategy: lockfile-only

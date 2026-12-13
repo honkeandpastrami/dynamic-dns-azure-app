@@ -2,8 +2,9 @@
 
 ## Release
 
-Every merge to `main` runs CI, then is tagged `vX.Y.Z` with a GitHub Release (`release.yml`). The PR's labels pick
-the bump; the largest wins:
+Every merge to `main` runs CI, then is tagged `vX.Y.Z` with a GitHub Release (`release.yml`). The release carries
+the deployment package `release.zip` and the scripts the deploy runs; releases are immutable, so these are fixed once
+published. The PR's labels pick the bump; the largest wins:
 
 | Label | Bump |
 |---|---|
@@ -46,5 +47,6 @@ That repository needs:
 - Its `owner/name` as `githubRepository` in the infra parameters ([infrastructure.md](infrastructure.md)).
 - Dependabot for `github-actions`: it opens a PR per release. Merge to deploy; revert to roll back.
 
-Each run deploys the pinned commit, runs `scripts/smoke_test.sh` against the live app (it writes and clears the
-scratch record `ddns-ci`), then keeps the newest 3 packages in the deployment container.
+Each run deploys the release of the pinned commit (a commit that isn't a release fails), runs `scripts/smoke_test.sh`
+against the live app (it writes and clears the scratch record `ddns-ci`), then keeps the newest 3 packages in the
+deployment container.
