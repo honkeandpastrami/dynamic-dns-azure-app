@@ -1,8 +1,9 @@
 name: Release
 
 # Every merge to main is checked, then released: the merge commit is tagged vX.Y.Z and a GitHub Release is created
-# (version rules: docs/deployment.md). Deploying is a deployment's own repository's job: it pins a release of
-# .github/workflows/deploy-app.yml.
+# (version rules: docs/deployment.md) with the deployment package and the scripts deploy-app.yml runs attached.
+# Releases are immutable, so a release's assets are fixed once published. Deploying is a deployment's own
+# repository's job: it pins a release of .github/workflows/deploy-app.yml, which deploys that release's assets.
 on:
   push:
     branches:
@@ -30,16 +31,31 @@ jobs:
         with:
           fetch-depth: 0 # the version comes from the tags and the merged PRs since the last one
 
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Pick the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "VERSION=$(scripts/release-version)" >> "$GITHUB_ENV"
+
+      # The Azure remote build installs from src/requirements.txt; /api/health reports src/build.json.
+      - name: Build the deployment package
+        run: |
+          uv export --no-dev --frozen --no-hashes -o src/requirements.txt
+          printf '{"version": "%s", "commit": "%s", "built_at": "%s"}\n' \
+            "$VERSION" "$GITHUB_SHA" "$(date -u +%FT%TZ)" > src/build.json
+          (cd src && zip -r ../release.zip .)
+
       - name: Tag the commit and create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(scripts/release-version)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -z "$(git tag --points-at HEAD --list "v$version")" ]; then
-            git tag -a "v$version" -m "v$version"
+          if [ -z "$(git tag --points-at HEAD --list "v$VERSION")" ]; then
+            git tag -a "v$VERSION" -m "v$VERSION"
           fi
-          git push origin "v$version"
-          gh release view "v$version" > /dev/null 2>&1 ||
-            gh release create "v$version" --verify-tag --generate-notes --title "v$version"
+          git push origin "v$VERSION"
+          gh release view "v$VERSION" > /dev/null 2>&1 ||
+            gh release create "v$VERSION" --verify-tag --generate-notes --title "v$VERSION" \
+              release.zip scripts/smoke_test.sh scripts/prune-packages

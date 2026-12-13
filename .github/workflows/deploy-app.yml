@@ -1,13 +1,14 @@
 name: Deploy app
 
-# Reusable: builds this repository, deploys it to an Azure Function App, verifies the live app, and prunes old
+# Reusable: deploys a release of this repository to an Azure Function App, verifies the live app, and prunes old
 # packages. A deployment calls it from its own repository, which holds the deployment's values and its Azure login
 # (environment and secrets). The caller pins a release:
 #
 #   uses: <owner>/dynamic-dns-azure-app/.github/workflows/deploy-app.yml@<commit SHA> # vX.Y.Z
 #
-# and the code deployed is this repository at that same commit (read from the job's OIDC token), so bumping the
-# pin (Dependabot does it) is the whole upgrade, and reverting the bump is the rollback.
+# and what is deployed is the release of that same commit (read from the job's OIDC token): the package and scripts
+# release.yml attached to it, fixed once published (immutable releases). Bumping the pin (Dependabot does it) is
+# the whole upgrade, and reverting the bump is the rollback.
 on:
   workflow_call:
     inputs:
@@ -49,15 +50,15 @@ on:
         required: true
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
       id-token: write # only to read which commit of this repository the caller pinned
     outputs:
       repository: ${{ steps.source.outputs.repository }}
       commit: ${{ steps.source.outputs.commit }}
-      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
     steps:
       - name: Find the pinned commit of this workflow's repository
         id: source
@@ -73,50 +74,37 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "Deploying ${ref%%/.github/workflows/*} at $commit"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ steps.source.outputs.repository }}
-          ref: ${{ steps.source.outputs.commit }}
-          fetch-depth: 0 # the version comes from the tags
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-
-      - name: Export pinned production requirements (the Azure remote build installs from this)
-        run: uv export --no-dev --frozen --no-hashes -o src/requirements.txt
-
-      - name: Pick the version
-        id: version
-        run: echo "version=$(scripts/version)" >> "$GITHUB_OUTPUT" # X.Y.Z on a release tag
-
-      - name: Stamp build info
+      - name: Find its release
+        id: tag
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          REPOSITORY: ${{ steps.source.outputs.repository }}
           COMMIT: ${{ steps.source.outputs.commit }}
         run: |
-          printf '{"version": "%s", "commit": "%s", "built_at": "%s"}\n' "$VERSION" "$COMMIT" "$(date -u +%FT%TZ)" > src/build.json
-
-      - name: Zip artifact for deployment
-        run: cd src && zip -r ../release.zip .
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: python-app
-          path: release.zip
+          # Release tags are annotated: ls-remote lists each one's commit as <tag>^{}.
+          tag=$(git ls-remote --tags "https://github.com/$REPOSITORY" 'v*' |
+            awk -v c="$COMMIT" '$1 == c && $2 ~ /\^\{\}$/ { sub("refs/tags/", "", $2); sub(/\^\{\}$/, "", $2); print $2 }' |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          [ -n "$tag" ] || { echo "::error::$COMMIT is not a release: pin a release's commit"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "Release $tag"
 
   deploy:
     runs-on: ubuntu-latest
-    needs: build
+    needs: release
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
       contents: read
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: python-app
-
-      - name: Unzip artifact for deployment
-        run: unzip release.zip && rm release.zip
+      - name: Download the release's package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ needs.release.outputs.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          gh release download "$TAG" -R "$REPOSITORY" -p release.zip
+          mkdir app && unzip -q release.zip -d app
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -129,21 +117,23 @@ jobs:
         with:
           app-name: ${{ inputs.app-name }}
           slot-name: 'Production'
-          package: '.'
+          package: app
           remote-build: true
 
   verify:
     runs-on: ubuntu-latest
-    needs: [build, deploy]
+    needs: [release, deploy]
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ needs.build.outputs.repository }}
-          ref: ${{ needs.build.outputs.commit }}
+      - name: Download the release's smoke test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ needs.release.outputs.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release download "$TAG" -R "$REPOSITORY" -p smoke_test.sh
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -151,36 +141,35 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Fetch the function key (never stored as a secret)
+      # The function key is fetched here, not stored as a secret, and stays in this step.
+      - name: Smoke test the live app
         env:
           RESOURCE_GROUP: ${{ inputs.resource-group }}
           APP_NAME: ${{ inputs.app-name }}
+          BASE_URL: ${{ inputs.base-url }}
+          COMMIT: ${{ needs.release.outputs.commit }}
+          VERSION: ${{ needs.release.outputs.version }}
         run: |
           key=$(az functionapp keys list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query functionKeys.default -o tsv)
           echo "::add-mask::$key"
-          echo "FUNCTION_KEY=$key" >> "$GITHUB_ENV"
-
-      - name: Smoke test the live app
-        env:
-          BASE_URL: ${{ inputs.base-url }}
-          COMMIT: ${{ needs.build.outputs.commit }}
-          VERSION: ${{ needs.build.outputs.version }}
-        run: scripts/smoke_test.sh "$BASE_URL" "$FUNCTION_KEY" "$COMMIT" "$VERSION"
+          bash smoke_test.sh "$BASE_URL" "$key" "$COMMIT" "$VERSION"
 
   # Housekeeping, after the new version is verified live. A failure here is visible but only means old packages stay
   # a little longer.
   prune:
     runs-on: ubuntu-latest
-    needs: [build, verify]
+    needs: [release, verify]
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ needs.build.outputs.repository }}
-          ref: ${{ needs.build.outputs.commit }}
+      - name: Download the release's prune script
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ needs.release.outputs.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release download "$TAG" -R "$REPOSITORY" -p prune-packages
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -193,4 +182,4 @@ jobs:
           STORAGE_ACCOUNT: ${{ inputs.storage-account }}
           DEPLOY_CONTAINER: ${{ inputs.deploy-container }}
           KEEP: ${{ inputs.keep-packages }}
-        run: scripts/prune-packages "$STORAGE_ACCOUNT" "$DEPLOY_CONTAINER" "$KEEP"
+        run: bash prune-packages "$STORAGE_ACCOUNT" "$DEPLOY_CONTAINER" "$KEEP"

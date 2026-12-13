@@ -24,7 +24,7 @@ app = func.FunctionApp()
 
 
 def load_build_info() -> dict[str, Any]:
-    """Version and commit stamped into build.json at deploy time; absent in local dev."""
+    """Version and commit stamped into build.json at release time; absent in local dev."""
     try:
         return json.loads(BUILD_INFO_PATH.read_text())
     except (OSError, ValueError):
