@@ -1,37 +1,49 @@
-// The Azure configuration of <function-app>, matched to the live state (`scripts/deploy-infra --what-if`
-// should show no changes). Not managed here: DNS records (the router changes them at runtime). Details:
-// docs/infrastructure.md.
+// The Azure configuration of the dynamic DNS function app. Every name is a parameter: a deployment keeps its values
+// in its own parameters file (see docs/infrastructure.md). Not managed here: DNS records (the router changes them at
+// runtime).
 
-param location string = '<region>'
-param functionAppName string = '<function-app>'
-param planName string = '<plan-name>'
-param appInsightsName string = '<function-app>'
-param workspaceName string = 'DefaultWorkspace-${subscription().subscriptionId}-<region-code>'
-param storageAccountName string = '<storage-account>'
-param deploymentContainerName string = '<deployment-container>'
-param userAssignedIdentityName string = '<identity>'
-param dnsZoneName string = 'example.com'
-param customHostname string = 'ddns.example.com'
+param location string = resourceGroup().location
+param functionAppName string
+param planName string
+param appInsightsName string = functionAppName
+// The portal's default workspace name ends in a short region code (e.g. WUS2), which Bicep cannot derive.
+param workspaceRegionCode string = location
+param workspaceName string = 'DefaultWorkspace-${subscription().subscriptionId}-${workspaceRegionCode}'
+param storageAccountName string
+param deploymentContainerName string = 'app-package-${functionAppName}'
+param userAssignedIdentityName string = '${functionAppName}-identity'
+param dnsZoneName string
+@description('Custom hostname bound to the app, e.g. ddns.example.com. Empty: no binding (its managed certificate must exist first).')
+param customHostname string = ''
+param alertEmail string
+
+// GitHub OIDC: the repository whose deploy workflow logs in as the user-assigned identity, as owner/name. It is the
+// repository that calls the reusable deploy workflow, and the login is allowed from its `githubEnvironment` only.
+param githubRepository string
+param githubEnvironment string = 'production'
+param federatedCredentialName string = 'github-${uniqueString(githubRepository)}'
 
 // Flex Consumption runs Python HTTP at concurrency 1 per instance, so this is also the number of concurrent
-// requests. 3 caused the 2026-10-18 outage (docs/incident-2026-10-18-instance-cap.md); 10 is a judgment call
-// that was not load-tested. Do not lower it without reading that document.
+// requests. At 3, requests beyond 3 concurrent hung instead of queueing (an outage); 10 is a judgment call that was
+// not load-tested.
 param maximumInstanceCount int = 10
 param instanceMemoryMB int = 512
 
 param retentionInDays int = 90
 
-// Built-in role "DNS Zone Contributor". The assignment already exists under this name; keep it so a deploy
-// does not try to create a duplicate.
-var dnsZoneContributorRoleId = 'befefa01-2a29-4197-83a8-272ff33ce314'
-var dnsRoleAssignmentName = '<guid>'
+// Role assignment and workbook names are GUIDs. The defaults are stable per deployment; a deployment that adopts
+// existing resources passes their names so it does not try to create duplicates.
+param dnsRoleAssignmentName string = guid(resourceGroup().id, functionAppName, 'dns')
+param websiteRoleAssignmentName string = guid(resourceGroup().id, functionAppName, 'website')
+param blobRoleAssignmentName string = guid(resourceGroup().id, functionAppName, 'deployment-blob')
+param workbookName string = guid(resourceGroup().id, functionAppName, 'workbook')
 
-// The user-assigned identity is also the pipeline's login (GitHub OIDC). Built-in roles; the assignments already
-// exist under these names.
+// Built-in role "DNS Zone Contributor".
+var dnsZoneContributorRoleId = 'befefa01-2a29-4197-83a8-272ff33ce314'
+
+// The user-assigned identity is also the pipeline's login (GitHub OIDC). Built-in roles.
 var websiteContributorRoleId = 'de139f84-1756-47ae-9be6-808fbbe84772'
-var websiteRoleAssignmentName = '<guid>'
 var blobContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
-var blobRoleAssignmentName = '<guid>'
 
 // Host storage (AzureWebJobsStorage) through the identity: Blob Data Owner is the documented minimum, Table Data
 // Contributor lets the host write diagnostic events.
@@ -87,12 +99,12 @@ resource userAssignedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@
   name: userAssignedIdentityName
   location: location
 
-  // Lets the deploy workflow log in as this identity (environment `production` of this repo).
+  // Lets the deploy workflow log in as this identity.
   resource githubLogin 'federatedIdentityCredentials' = {
-    name: '<federated-credential>'
+    name: federatedCredentialName
     properties: {
       issuer: 'https://token.actions.githubusercontent.com'
-      subject: 'repo:honkeandpastrami/dynamic-dns-azure-app:environment:production'
+      subject: 'repo:${githubRepository}:environment:${githubEnvironment}'
       audiences: ['api://AzureADTokenExchange']
     }
   }
@@ -243,18 +255,18 @@ resource blobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 // Custom hostname with a free App Service managed certificate. The certificate is only read: Azure rejects creating
 // or updating it through this endpoint on a Flex Consumption plan ("use Microsoft.Web/sites/certificates"), and that
 // endpoint cannot read the existing one. It was created in the portal; renewal is automatic. The DNS records it
-// needs (CNAME `ddns`, TXT `asuid.ddns`) are records, so they stay outside Bicep.
-resource certificate 'Microsoft.Web/certificates@2024-04-01' existing = {
+// needs (CNAME and `asuid.` TXT for the hostname) are records, so they stay outside Bicep.
+resource certificate 'Microsoft.Web/certificates@2024-04-01' existing = if (!empty(customHostname)) {
   name: '${customHostname}-${functionAppName}'
 }
 
-resource hostnameBinding 'Microsoft.Web/sites/hostNameBindings@2024-04-01' = {
+resource hostnameBinding 'Microsoft.Web/sites/hostNameBindings@2024-04-01' = if (!empty(customHostname)) {
   parent: functionApp
   name: customHostname
   properties: {
     hostNameType: 'Verified'
     sslState: 'SniEnabled'
-    thumbprint: certificate.properties.thumbprint
+    thumbprint: certificate!.properties.thumbprint
   }
 }
 
@@ -264,17 +276,18 @@ module alerts '../ops/alerts.bicep' = {
     workspaceId: workspace.id
     location: location
     appInsightsId: appInsights.id
-    healthUrl: 'https://${customHostname}/api/health'
+    alertEmail: alertEmail
+    healthUrl: 'https://${empty(customHostname) ? functionApp.properties.defaultHostName : customHostname}/api/health'
   }
 }
 
 // Generated by ops/build_workbook.py (CI checks it is current). The id is fixed so a deploy updates in place.
 resource workbook 'Microsoft.Insights/workbooks@2023-06-01' = {
-  name: '<guid>'
+  name: workbookName
   location: location
   kind: 'shared'
   properties: {
-    displayName: '<function-app>'
+    displayName: functionAppName
     category: 'workbook'
     sourceId: workspace.id
     serializedData: loadTextContent('../ops/workbook.json')

@@ -1,39 +1,49 @@
 # Deployment and versions
 
+## Release
+
+Every merge to `main` runs CI, then is tagged `vX.Y.Z` with a GitHub Release (`release.yml`). The PR's labels pick
+the bump; the largest wins:
+
+| Label | Bump |
+|---|---|
+| `release:major` | major |
+| `release:minor` or none | minor |
+| `release:patch` | patch |
+
+Dependabot PRs are always a patch. The first release is `1.0.0`. `scripts/version` prints a checkout's version;
+`/api/health` reports the running one.
+
 ## Deploy
 
-Every merge to `main` runs the checks, deploys to Azure, then verifies the live app (`scripts/smoke_test.sh`):
-the new commit and version must answer on `/api/health`, `/api/ready` must pass, and a real update and clear
-against the scratch record `ddns-ci` must succeed. Once that passes, the merge commit is tagged `vX.Y.Z` and a
-GitHub Release is created. The function key is read at run time with `az`, never stored as a secret.
+From your own repository, call the reusable workflow pinned to a release:
 
-After verification, a `prune` job runs `scripts/prune-packages`, which deletes all but the newest 3 `.zip` packages in the deployment container (each deploy uploads one; nothing else removes them). The newest is the one the app runs from, so a plain age-based lifecycle rule would be unsafe: it would eventually delete the live package. `prune` does not gate the release.
+```yaml
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
-`scripts/test_live.sh` runs the same style of checks by hand against any URL (see `env.example`).
+jobs:
+  deploy:
+    permissions:
+      id-token: write
+      contents: read
+    uses: <owner>/dynamic-dns-azure-app/.github/workflows/deploy-app.yml@<commit SHA> # vX.Y.Z
+    with:
+      app-name: <function app>
+      resource-group: <group>
+      base-url: https://ddns.example.com
+      storage-account: <storage account>
+      deploy-container: <deployment container>
+```
 
-## Rollback
+That repository needs:
 
-Actions > Deploy > Run workflow, with `ref` set to an earlier release tag (`v1.2.3`) or commit SHA. It redeploys
-and verifies that version; it does not tag or release anything. A commit from before versioning deploys but
-reports no version; the smoke test notes that instead of failing.
+- Environment `production` with secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (the
+  user-assigned identity). Add required reviewers to gate deploys.
+- Its `owner/name` as `githubRepository` in the infra parameters ([infrastructure.md](infrastructure.md)).
+- Dependabot for `github-actions`: it opens a PR per release. Merge to deploy; revert to roll back.
 
-## Versions
-
-Every merged PR is a release. The version lives only in git tags `vX.Y.Z`; nothing in the repo holds it, and the
-deploy stamps it into `src/build.json`. The PR's labels pick the bump:
-
-| Label | Bump | Example |
-|---|---|---|
-| `release:major` | major | 1.4.0 -> 2.0.0 |
-| `release:minor` or none | minor | 1.4.0 -> 1.5.0 |
-| `release:patch` | patch | 1.4.0 -> 1.4.1 |
-
-- The largest bump wins on one PR. Labels are read when the deploy runs, so they can change up to the merge.
-- Dependabot PRs are always a patch, whatever their labels.
-- The first release (no tag yet) is `1.0.0`.
-- If several PRs merge while a deploy is running, the next release covers them all.
-- A deploy that fails verification leaves no tag, and running it again picks the same version.
-
-`scripts/version` prints a checkout's version (`1.4.0` on a tag, `1.4.0-dev.3+g<commit>` after one).
-`curl -s https://ddns.example.com/api/health` shows the running version and commit, and every
-`ddns_event` carries the `version`.
+Each run deploys the pinned commit, runs `scripts/smoke_test.sh` against the live app (it writes and clears the
+scratch record `ddns-ci`), then keeps the newest 3 packages in the deployment container.

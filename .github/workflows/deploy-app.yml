@@ -1,0 +1,196 @@
+name: Deploy app
+
+# Reusable: builds this repository, deploys it to an Azure Function App, verifies the live app, and prunes old
+# packages. A deployment calls it from its own repository, which holds the deployment's values and its Azure login
+# (environment and secrets). The caller pins a release:
+#
+#   uses: <owner>/dynamic-dns-azure-app/.github/workflows/deploy-app.yml@<commit SHA> # vX.Y.Z
+#
+# and the code deployed is this repository at that same commit (read from the job's OIDC token), so bumping the
+# pin (Dependabot does it) is the whole upgrade, and reverting the bump is the rollback.
+on:
+  workflow_call:
+    inputs:
+      app-name:
+        description: Function App name
+        type: string
+        required: true
+      resource-group:
+        type: string
+        required: true
+      base-url:
+        description: URL the smoke test calls, e.g. https://ddns.example.com
+        type: string
+        required: true
+      storage-account:
+        description: Storage account holding the deployment container
+        type: string
+        required: true
+      deploy-container:
+        description: Deployment package container (functionAppConfig.deployment.storage)
+        type: string
+        required: true
+      environment:
+        description: GitHub environment holding the Azure secrets; the federated credential trusts it
+        type: string
+        default: production
+      keep-packages:
+        description: Deployment packages kept after a verified deploy
+        type: number
+        default: 3
+    # The Azure login of the user-assigned identity. Put them in the caller's `environment` (environment secrets
+    # reach the jobs below by name, and the caller passes nothing), or pass them from repository secrets.
+    secrets:
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        required: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # only to read which commit of this repository the caller pinned
+    outputs:
+      repository: ${{ steps.source.outputs.repository }}
+      commit: ${{ steps.source.outputs.commit }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Find the pinned commit of this workflow's repository
+        id: source
+        run: |
+          token=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -r .value)
+          echo "::add-mask::$token"
+          payload=$(cut -d. -f2 <<< "$token" | tr '_-' '/+')
+          while (( ${#payload} % 4 )); do payload+='='; done
+          claims=$(base64 -d <<< "$payload")
+          ref=$(jq -r .job_workflow_ref <<< "$claims") # owner/repo/.github/workflows/deploy-app.yml@<ref>
+          commit=$(jq -r .job_workflow_sha <<< "$claims")
+          echo "repository=${ref%%/.github/workflows/*}" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Deploying ${ref%%/.github/workflows/*} at $commit"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.source.outputs.repository }}
+          ref: ${{ steps.source.outputs.commit }}
+          fetch-depth: 0 # the version comes from the tags
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Export pinned production requirements (the Azure remote build installs from this)
+        run: uv export --no-dev --frozen --no-hashes -o src/requirements.txt
+
+      - name: Pick the version
+        id: version
+        run: echo "version=$(scripts/version)" >> "$GITHUB_OUTPUT" # X.Y.Z on a release tag
+
+      - name: Stamp build info
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          printf '{"version": "%s", "commit": "%s", "built_at": "%s"}\n' "$VERSION" "$COMMIT" "$(date -u +%FT%TZ)" > src/build.json
+
+      - name: Zip artifact for deployment
+        run: cd src && zip -r ../release.zip .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-app
+          path: release.zip
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-app
+
+      - name: Unzip artifact for deployment
+        run: unzip release.zip && rm release.zip
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to Azure Functions
+        uses: Azure/functions-action@c5060b3b8bb1ebbcb531abd00c822ecbaa8ea656 # v1.5.7
+        with:
+          app-name: ${{ inputs.app-name }}
+          slot-name: 'Production'
+          package: '.'
+          remote-build: true
+
+  verify:
+    runs-on: ubuntu-latest
+    needs: [build, deploy]
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.build.outputs.repository }}
+          ref: ${{ needs.build.outputs.commit }}
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Fetch the function key (never stored as a secret)
+        env:
+          RESOURCE_GROUP: ${{ inputs.resource-group }}
+          APP_NAME: ${{ inputs.app-name }}
+        run: |
+          key=$(az functionapp keys list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query functionKeys.default -o tsv)
+          echo "::add-mask::$key"
+          echo "FUNCTION_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Smoke test the live app
+        env:
+          BASE_URL: ${{ inputs.base-url }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: scripts/smoke_test.sh "$BASE_URL" "$FUNCTION_KEY" "$COMMIT" "$VERSION"
+
+  # Housekeeping, after the new version is verified live. A failure here is visible but only means old packages stay
+  # a little longer.
+  prune:
+    runs-on: ubuntu-latest
+    needs: [build, verify]
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.build.outputs.repository }}
+          ref: ${{ needs.build.outputs.commit }}
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Delete old deployment packages
+        env:
+          STORAGE_ACCOUNT: ${{ inputs.storage-account }}
+          DEPLOY_CONTAINER: ${{ inputs.deploy-container }}
+          KEEP: ${{ inputs.keep-packages }}
+        run: scripts/prune-packages "$STORAGE_ACCOUNT" "$DEPLOY_CONTAINER" "$KEEP"

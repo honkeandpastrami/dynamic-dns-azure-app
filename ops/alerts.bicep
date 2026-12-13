@@ -1,8 +1,8 @@
-// Alerts for <function-app>. Deployed by infra/main.bicep (scripts/deploy-infra). Design: docs/monitoring.md.
+// Alerts for the dynamic DNS function app. Deployed by infra/main.bicep (scripts/deploy-infra). Design: docs/monitoring.md.
 // Traffic is one home router, so the alert is deliberately coarse: any single 5xx counts.
 
 param workspaceId string
-param alertEmail string = 'alerts@example.com'
+param alertEmail string
 // The app's region (the resource group's can differ); infra/main.bicep passes it.
 param location string
 param appInsightsId string
@@ -57,8 +57,8 @@ resource errorAlert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
   }
 }
 
-// Availability probe: GET /api/health every 15 min from three locations. This is what catches a hang like
-// 2026-10-18 (docs/incident-2026-10-18-instance-cap.md), which never reaches the app and so never logs a 5xx.
+// Availability probe: GET /api/health every 15 min from three locations. This is what catches
+// a hang at the instance cap, which never reaches the app and so never logs a 5xx.
 resource healthTest 'Microsoft.Insights/webtests@2022-06-15' = {
   name: 'ddns-health'
   location: location
@@ -101,7 +101,7 @@ resource healthDown 'Microsoft.Insights/metricAlerts@2018-03-01' = {
     'hidden-link:${healthTest.id}': 'Resource'
   }
   properties: {
-    description: '/api/health failed from at least 2 of 3 locations. See docs/incident-2026-10-18-instance-cap.md.'
+    description: '/api/health failed from at least 2 of 3 locations. A hang at the instance cap looks like this.'
     severity: 1
     enabled: true
     evaluationFrequency: 'PT1H'

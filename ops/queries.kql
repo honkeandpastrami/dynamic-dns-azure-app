@@ -1,4 +1,4 @@
-// Run in the Log Analytics workspace (<log-analytics-workspace>). Every /api/update call emits one
+// Run in the Log Analytics workspace of the function app. Every /api/update call emits one
 // `ddns_event {json}` trace; "ddns_event " is 11 characters.
 
 // --- Requests per day by outcome (ok | error | rejected)

@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Apply infra/main.bicep (idempotent). Needs az login. `--what-if` previews and changes nothing.
+#   RESOURCE_GROUP=<group> scripts/deploy-infra PARAMETERS_FILE [--what-if]
+# PARAMETERS_FILE holds the deployment's values (an ARM parameters JSON file; see docs/infrastructure.md).
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
-rg=${RESOURCE_GROUP:-<resource-group>}
+rg=${RESOURCE_GROUP:?set RESOURCE_GROUP}
+params=$(realpath "${1:?usage: RESOURCE_GROUP=<group> deploy-infra PARAMETERS_FILE [--what-if]}")
+shift
 
-az deployment group create -g "$rg" -f infra/main.bicep "$@" --query 'properties.provisioningState' -o tsv
+cd "$(dirname "$0")/.."
+az deployment group create -g "$rg" -f infra/main.bicep -p "@$params" "$@" --query 'properties.provisioningState' -o tsv

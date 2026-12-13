@@ -22,9 +22,9 @@ AZURE_SUBSCRIPTION_ID   # optional — auto-discovered via managed identity if a
 
 ## Deploy
 
-Every merge to `main` is checked, deployed, verified against the live app and released as `vX.Y.Z`.
-Rollback, versioning rules and the smoke test: [docs/deployment.md](docs/deployment.md).
-Azure configuration (instance cap, App Insights, role) as Bicep: [docs/infrastructure.md](docs/infrastructure.md).
+Every merge to `main` is checked and released as `vX.Y.Z`. A deployment's own repository pins a release of the
+reusable workflow `deploy-app.yml`, which deploys it and verifies the live app: [docs/deployment.md](docs/deployment.md).
+Azure configuration (instance cap, App Insights, roles), parameterized Bicep: [docs/infrastructure.md](docs/infrastructure.md).
 
 ## Monitoring
 

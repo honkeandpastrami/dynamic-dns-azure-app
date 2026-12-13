@@ -3,7 +3,7 @@
 ## Data
 
 - `ddns_event {json}` traces (`AppTraces`): one per `/api/update` call, with `outcome` (`ok` | `error` | `rejected`), `status`, `reason`, `domain`, `action`, `total_ms`, `dns_ms`, `version`.
-- `AppRequests`: every HTTP invocation the host served, including `/api/health` (needs `Host.Results` = `Information` in `host.json`). Requests that never reach the host are not here; see the [instance cap incident](incident-2026-10-18-instance-cap.md).
+- `AppRequests`: every HTTP invocation the host served, including `/api/health` (needs `Host.Results` = `Information` in `host.json`). Requests that never reach the host (for example, beyond the instance cap) are not here.
 
 ## Workbook
 
@@ -19,10 +19,10 @@ Panels: requests by outcome, error rate, requests by domain/action (real clients
 
 ## Alerts
 
-Defined in `ops/alerts.bicep`, deployed by `scripts/deploy-infra`. Emails go to `alerts@example.com` through action group `ddns-alerts` (the address must be verified once).
+Defined in `ops/alerts.bicep`, deployed by `scripts/deploy-infra`. Emails go to the `alertEmail` parameter through action group `ddns-alerts` (the address must be verified once).
 
 - **`ddns-server-error`:** fires when any `AppRequests` row has `Success == false` or a status >= 500, checked every 6 h over the last 6 h. Baseline over 30 days: 0, so a single event is abnormal. `Success` is true for a 400, so the status code is matched too.
-- **`ddns-health-down`:** a standard availability test (`ddns-health`) does `GET /api/health` every 15 min from San Jose, Miami and Ashburn, expecting 200. The alert fires, with severity 1, when at least 2 of the 3 locations fail; it is evaluated hourly over 12 h. This is what catches a hang like [2026-10-18](incident-2026-10-18-instance-cap.md), which never reaches the app and so never logs a 5xx.
+- **`ddns-health-down`:** a standard availability test (`ddns-health`) does `GET /api/health` every 15 min from San Jose, Miami and Ashburn, expecting 200. The alert fires, with severity 1, when at least 2 of the 3 locations fail; it is evaluated hourly over 12 h. This is what catches a hang at the instance cap, which never reaches the app and so never logs a 5xx.
 - **Not alerted on:** 4xx (bad input), and exceptions (about 1 a day of `ConnectionAbortedException: The request stream was aborted` from the host's gRPC channel, so it would email daily).
 
 Cost: log alert rules are billed per rule, cheapest at the longest interval. A 6 h query window can miss an error logged in the last minutes before the window closes (ingestion delay).
