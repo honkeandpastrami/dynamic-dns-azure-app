@@ -17,12 +17,12 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  gate:
     uses: ./.github/workflows/ci.yml
 
   release:
     runs-on: ubuntu-latest
-    needs: check
+    needs: gate
     permissions:
       contents: write
       pull-requests: read # release-version reads the merged PRs' labels
