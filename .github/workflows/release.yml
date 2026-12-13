@@ -12,6 +12,9 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   check:
     uses: ./.github/workflows/ci.yml
