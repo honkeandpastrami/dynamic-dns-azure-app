@@ -38,8 +38,8 @@ on:
         description: Deployment packages kept after a verified deploy
         type: number
         default: 3
-    # The Azure login of the user-assigned identity, as secrets of the caller's `environment`. The caller must pass
-    # them (`secrets: inherit`): an environment secret that is not passed arrives empty.
+    # The Azure login of the user-assigned identity, as repository (or organization) secrets of the caller, passed
+    # with `secrets: inherit`. Environment secrets don't satisfy `required` (it is checked at the call).
     secrets:
       AZURE_CLIENT_ID:
         required: true
