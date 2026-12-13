@@ -36,13 +36,13 @@ jobs:
       base-url: https://ddns.example.com
       storage-account: <storage account>
       deploy-container: <deployment container>
-    secrets: inherit # required: environment secrets arrive empty unless passed
+    secrets: inherit
 ```
 
 That repository needs:
 
-- Environment `production` with secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (the
-  user-assigned identity). Add required reviewers to gate deploys.
+- Repository secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (the user-assigned identity).
+- Environment `production`, limited to `main`: the deploy jobs run in it and the federated credential trusts it.
 - Its `owner/name` as `githubRepository` in the infra parameters ([infrastructure.md](infrastructure.md)).
 - Dependabot for `github-actions`: it opens a PR per release. Merge to deploy; revert to roll back.
 
