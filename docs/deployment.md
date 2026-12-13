@@ -36,6 +36,7 @@ jobs:
       base-url: https://ddns.example.com
       storage-account: <storage account>
       deploy-container: <deployment container>
+    secrets: inherit # required: environment secrets arrive empty unless passed
 ```
 
 That repository needs:
