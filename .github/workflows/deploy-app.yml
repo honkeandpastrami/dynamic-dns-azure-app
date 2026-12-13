@@ -38,15 +38,15 @@ on:
         description: Deployment packages kept after a verified deploy
         type: number
         default: 3
-    # The Azure login of the user-assigned identity. Put them in the caller's `environment` (environment secrets
-    # reach the jobs below by name, and the caller passes nothing), or pass them from repository secrets.
+    # The Azure login of the user-assigned identity, as secrets of the caller's `environment`. The caller must pass
+    # them (`secrets: inherit`): an environment secret that is not passed arrives empty.
     secrets:
       AZURE_CLIENT_ID:
-        required: false
+        required: true
       AZURE_TENANT_ID:
-        required: false
+        required: true
       AZURE_SUBSCRIPTION_ID:
-        required: false
+        required: true
 
 jobs:
   build:
