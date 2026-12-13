@@ -1,58 +1,80 @@
 # Infrastructure
 
-`infra/main.bicep` describes the Azure configuration of the app, alerts and workbook included. It holds no deployment's values: every name is a parameter, kept in the deployment's own parameters file (an ARM parameters JSON file, `-p @file`). Apply with `RESOURCE_GROUP=<group> scripts/deploy-infra <parameters file>` (needs `az login`).
+`infra/main.bicep` creates or updates everything the app needs in one resource group. Your values go in an ARM
+parameters file that you keep outside this repo.
+
+## What it sets up
+
+| Resource | Notes |
+|---|---|
+| Function App | Flex Consumption, Python 3.12, HTTPS only, up to `maximumInstanceCount` instances |
+| Storage account + deployment container | Shared-key access off; everything authenticates with Entra ID |
+| User-assigned identity | Runs the host storage and the deployments. Its federated credential lets your deploy workflow log in |
+| DNS zone | The zone only, not its records |
+| Application Insights + Log Analytics workspace | `retentionInDays` on both |
+| Alerts and workbook | See [monitoring.md](monitoring.md) |
+| Custom hostname binding | Only if `customHostname` is set |
+
+Roles: the app's own identity can edit the DNS zone. The user-assigned identity can deploy to the app and use the
+storage account.
+
+Not managed: DNS records, anything else in the resource group, and the custom hostname's certificate (below).
 
 ## Parameters
 
-Required: `functionAppName`, `planName`, `storageAccountName`, `dnsZoneName`, `alertEmail`, `githubRepository` (`owner/name` of the repository that calls the deploy workflow; see [deployment.md](deployment.md)). The rest have defaults; see the top of `infra/main.bicep`. To adopt resources created by hand, pass their existing names, role assignment and workbook GUIDs included, so a deploy updates them in place instead of creating duplicates. `--what-if` shows whether it would.
+Required:
 
-## Check for drift
+| Parameter | Example |
+|---|---|
+| `functionAppName` | `my-ddns` |
+| `planName` | `my-ddns-plan` |
+| `storageAccountName` | `myddnsstorage` |
+| `dnsZoneName` | `example.com` |
+| `alertEmail` | `alerts@example.com` |
+| `githubRepository` | The repository that runs your deploy workflow (see below) |
 
-`scripts/deploy-infra <parameters file> --what-if` changes nothing and lists differences. A clean run shows these, which are noise from what-if, not drift:
+`githubRepository` must match GitHub's OIDC subject:
 
-- `principalId` and `principalType` on the three role assignments (computed at deploy time).
-- `serverFarmId` on the certificate, `serializedData` on the workbook, and default properties (encryption scope, public access, delete retention) on the blob service and container.
-- `sku.tier` on the plan and `features` on the workspace (reported as no-effect).
-- `siteConfig.localMySqlEnabled` and `netFrameworkVersion` added to the site. They are ARM defaults and irrelevant to a Python app, but this was not verified by applying.
+- Repositories created after 2026-07-15: `owner@OWNER_ID/name@REPO_ID`. Get the IDs with
+  `gh api repos/OWNER/NAME --jq '.owner.id, .id'`.
+- Older repositories: `owner/name`.
 
-`what-if` cannot see app settings: Azure keeps them in a separate resource that it does not read back, so drift in settings is invisible to it. A deploy re-applies them, which corrects any drift. To compare by hand: `az functionapp config appsettings list -g <group> -n <app> --query '[].name'`.
+All other parameters have defaults (top of `infra/main.bicep`). If you're adopting resources that already exist,
+pass their current names, including the role-assignment and workbook GUIDs. Otherwise the deploy creates
+duplicates.
 
-## What it manages
+## Apply
 
-- Function App: Flex Consumption plan, Python 3.12, `maximumInstanceCount` (10), instance memory (512 MB), deployment storage auth, identities, HTTPS only.
-- Application Insights linked to the Log Analytics workspace, 90-day retention on both.
-- The storage account and the deployment container.
-- The DNS zone (the zone only).
-- The user-assigned identity. It is also the pipeline's login: its federated credential trusts environment `githubEnvironment` (default `production`) of repository `githubRepository`. Roles: Website Contributor on the site, Storage Blob Data Contributor on the deployment container. The app's own system-assigned identity has DNS Zone Contributor on the zone.
-- The custom hostname binding, if `customHostname` is set. Its managed certificate is only referenced (see below).
-- The alerts (`ops/alerts.bicep`, as a module): the 5xx log alert and the availability test with its alert. And the workbook.
-- All seven app settings: `AZURE_DNS_ZONE`, `AZURE_RESOURCE_GROUP`, `AZURE_SUBSCRIPTION_ID`, the App Insights connection string, and the host storage connection through the user-assigned identity (`AzureWebJobsStorage__accountName`, `__credential`, `__clientId`). No account key is used by the app or the template, and shared-key access is turned off on the storage account: key requests get a 403. Reading blobs from the CLI or portal needs a data role (for example Storage Blob Data Reader) and `--auth-mode login`. The identity has Storage Blob Data Owner and Storage Table Data Contributor on the storage account, the documented roles for host storage. The old `DEPLOYMENT_STORAGE_CONNECTION_STRING` was dropped: nothing in the repo read it and deployment storage authenticates with the identity.
+You need write access to the resource group and permission to assign roles.
 
-The instance cap has a comment in the file: at 3, requests beyond 3 concurrent hung instead of queueing.
+```bash
+az login
+az account set --subscription <subscription-id>
+RESOURCE_GROUP=<group> scripts/deploy-infra <parameters-file> --what-if   # preview, changes nothing
+RESOURCE_GROUP=<group> scripts/deploy-infra <parameters-file>             # apply; prints Succeeded
+```
 
-## What it does not manage
+Applying restarts the app.
 
-- DNS **records**. The router changes its record at runtime; the custom hostname's CNAME and `asuid.` TXT (needed by the certificate) are also left alone.
-- Anything else in the resource group.
-- `siteConfig.functionAppScaleLimit` reads 100 on the site, a Consumption-era setting. On Flex the cap is `scaleAndConcurrency.maximumInstanceCount`.
+## Reading the preview
 
-The managed certificate: Azure rejects creating or updating it through `Microsoft.Web/certificates` on Flex Consumption (found by applying). It was created in the portal and the template only reads it. Creating from scratch means binding the hostname and creating the certificate by hand first.
+Ignore these; they show up on every run:
 
-## App settings replace the whole list
+- `principalId` / `principalType` on the role assignments
+- `serializedData` on the workbook
+- removed default properties on the blob service and the deployment container
+- `localMySqlEnabled` / `netFrameworkVersion` added to the site
+- `features` on the workspace, `sku.tier` on the plan
 
-The Azure docs say the update API replaces the entire app settings resource ([functions-infrastructure-as-code](https://learn.microsoft.com/en-us/azure/azure-functions/functions-infrastructure-as-code)). Any setting added by hand (portal or `az functionapp config appsettings set`) is deleted by the next deploy. Add new settings to `infra/main.bicep`.
+Anything else is a real difference: understand it before applying.
 
-## Applying it
+The preview can't see app settings. Applying always rewrites them (next section).
 
-By hand, not from the pipeline: an infra change should be a deliberate act.
+## Things that bite
 
-Needs: write access on the group and on role assignments.
-
-1. `az login`, then `az account set --subscription <subscription>`.
-2. `RESOURCE_GROUP=<group> scripts/deploy-infra <parameters file> --what-if`. A clean result is only the noise listed above. Anything else is drift: stop and look.
-3. The same without `--what-if`. It prints `Succeeded`.
-4. Check: `curl <base URL>/api/health` returns 200 and `/api/ready` returns 200 with a function key (401 without); the app settings list the seven names; run the next pipeline deploy (it uses the federated credential).
-
-Recovery: apply the previous release's `infra/` the same way.
-
-Applying changes to the site restarts the app (update strategy `Recreate`), the same as a code deploy. A request lost to the restart is retried by the router.
+- **App settings are replaced as a whole.** A setting added by hand in the portal or CLI is deleted on the next
+  apply. Add it to `infra/main.bicep`.
+- **The certificate is manual.** On Flex Consumption Azure refuses to create the managed certificate from a
+  template. Create the hostname binding and certificate once in the portal; the template then only reads it.
+- **Keep `maximumInstanceCount` well above 3.** Each instance serves one request at a time; at 3, extra requests
+  hung instead of queueing.
