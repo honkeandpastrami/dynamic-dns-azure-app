@@ -1,0 +1,43 @@
+[package]
+name = "dynamic-dns-azure-app"
+version = "0.0.0" # unused: the version is the git tag (scripts/version)
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[lib]
+name = "ddns"
+
+[[bin]]
+name = "handler" # defaultExecutablePath in function/host.json
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+azure_core = "1"
+azure_identity = "1"
+percent-encoding = "2.3.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt"] }
+
+[dev-dependencies]
+async-trait = "0.1"
+tokio = { version = "1", features = ["test-util"] }
+tower = { version = "0.5", features = ["util"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# For published libraries; the lib target only serves the binary and the tests.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

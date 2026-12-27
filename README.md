@@ -1,6 +1,9 @@
 # dynamic-dns-azure-app
 
-Routes: `GET /api/update` (key auth) · `GET /api/ready` (key auth, checks DNS zone access) · `GET /api/health` (anonymous, returns `{status, version, commit, python}`)
+Updates A and AAAA records in an Azure DNS zone over HTTP. A Rust
+[custom handler](https://learn.microsoft.com/en-us/azure/azure-functions/functions-custom-handlers) on Azure Functions.
+
+Routes: `GET /api/update` (key auth) · `GET /api/ready` (key auth, checks DNS zone access) · `GET /api/health` (anonymous, returns `{status, version, commit}`)
 
 ## Query parameters
 
@@ -32,15 +35,27 @@ Each `/api/update` call emits one `ddns_event {json}` trace (outcome, status, re
 
 ## Local dev
 
+Needs [rustup](https://rustup.rs); `rust-toolchain.toml` pins the toolchain.
+
 ```bash
-uv sync
-uv run ruff check . && uv run ruff format --check . && uv run ty check src && uv run pytest
+cargo fmt --check && cargo clippy --all-targets && cargo test
 ```
 
-Tests enforce a 90% coverage gate (`pyproject.toml`).
+Run the package on the Functions host (needs Docker, `musl-tools`, `zip`, `jq`):
 
-Dependencies are pinned in `uv.lock`. `src/requirements.txt` is generated from it at release time (not committed),
-so Dependabot's lockfile-only updates need no follow-up. To add or upgrade:
 ```bash
-uv add <package>      # or: uv lock --upgrade
+scripts/build-package 0.0.0 dev
+scripts/tests/package.sh release.zip 0.0.0 dev
 ```
+
+CI also requires 90% line coverage: `cargo llvm-cov --fail-under-lines 90`.
+
+| Path | Contents |
+|---|---|
+| `src/host.rs` | Custom handler protocol |
+| `src/app.rs` | Routes |
+| `src/request.rs`, `src/validators.rs` | Input parsing and validation |
+| `src/dns.rs` | Azure DNS REST client |
+| `src/telemetry.rs` | Log lines and events |
+| `tests/` | Tests, with a fake Azure API |
+| `function/` | `host.json` and a `function.json` per route |

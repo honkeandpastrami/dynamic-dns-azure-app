@@ -2,9 +2,12 @@
 
 ## Release
 
-Every merge to `main` runs CI, then is tagged `vX.Y.Z` with a GitHub Release (`release.yml`). The release carries
-the deployment package `release.zip` and the scripts the deploy runs; releases are immutable, so these are fixed once
-published. The PR's labels pick the bump; the largest wins:
+Every merge to `main` runs CI, then `release.yml` tags it `vX.Y.Z` and publishes an immutable GitHub Release with:
+
+- `release.zip`: the deployment package, built by `scripts/build-package`
+- `smoke_test.sh` and `prune-packages`: the scripts the deploy runs
+
+The PR's labels pick the version bump; the largest wins:
 
 | Label | Bump |
 |---|---|

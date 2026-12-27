@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Build the deployment package: static Linux binary, function/ and build.json (version and commit for /api/health).
+#   scripts/build-package VERSION COMMIT [OUTPUT=release.zip]
+# Needs zip and a musl C compiler (Debian, Ubuntu: musl-tools).
+set -euo pipefail
+
+version=${1:?version}
+commit=${2:?commit}
+output=$(realpath -m "${3:-release.zip}")
+
+cd "$(dirname "$0")/.."
+target=x86_64-unknown-linux-musl # static: independent of the host image's glibc
+cargo build --release --locked --target "$target"
+
+package=$(mktemp -d)
+trap 'rm -rf "$package"' EXIT
+cp -R function/. "$package"
+install -m 755 "${CARGO_TARGET_DIR:-target}/$target/release/handler" "$package/handler"
+printf '{"version": "%s", "commit": "%s", "built_at": "%s"}\n' "$version" "$commit" "$(date -u +%FT%TZ)" > "$package/build.json"
+
+rm -f "$output"
+(cd "$package" && zip -qr "$output" .)
+echo "built $output"

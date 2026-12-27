@@ -7,7 +7,7 @@ parameters file that you keep outside this repo.
 
 | Resource | Notes |
 |---|---|
-| Function App | Flex Consumption, Python 3.12, HTTPS only, up to `maximumInstanceCount` instances |
+| Function App | Flex Consumption, `custom` runtime, HTTPS only, up to `maximumInstanceCount` instances |
 | Storage account + deployment container | Shared-key access off; everything authenticates with Entra ID |
 | User-assigned identity | Runs the host storage and the deployments. Its federated credential lets your deploy workflow log in |
 | DNS zone | The zone only, not its records |
@@ -39,9 +39,17 @@ Required:
   `gh api repos/OWNER/NAME --jq '.owner.id, .id'`.
 - Older repositories: `owner/name`.
 
-All other parameters have defaults (top of `infra/main.bicep`). If you're adopting resources that already exist,
-pass their current names, including the role-assignment and workbook GUIDs. Otherwise the deploy creates
-duplicates.
+Optional, among others (all defaults: top of `infra/main.bicep`):
+
+| Parameter | Default | Notes |
+|---|---|---|
+| `customHostname` | none | Needs its certificate first (see [Things that bite](#things-that-bite)) |
+| `siteScopedCertificates` | `false` | `true` for new apps. Can't be turned on after the app is created |
+| `certificateName` | `<customHostname>-<functionAppName>` | The certificate's name in the portal |
+| `alertNamePrefix` | `ddns` | Unique per app in the resource group |
+
+To adopt existing resources, pass their current names, including the role-assignment and workbook GUIDs. Otherwise the
+deploy creates duplicates.
 
 ## Apply
 
@@ -76,5 +84,5 @@ The preview can't see app settings. Applying always rewrites them (next section)
   apply. Add it to `infra/main.bicep`.
 - **The certificate is manual.** On Flex Consumption Azure refuses to create the managed certificate from a
   template. Create the hostname binding and certificate once in the portal; the template then only reads it.
-- **Keep `maximumInstanceCount` well above 3.** Each instance serves one request at a time; at 3, extra requests
-  hung instead of queueing.
+- **Requests beyond capacity hang instead of queueing.** Capacity is `maximumInstanceCount` × 4 concurrent requests
+  ([default for 512 MB instances](https://learn.microsoft.com/en-us/azure/azure-functions/functions-concurrency)).

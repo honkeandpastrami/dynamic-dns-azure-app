@@ -7,12 +7,13 @@ param alertEmail string
 param location string
 param appInsightsId string
 param healthUrl string
+param namePrefix string
 
 resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
-  name: 'ddns-alerts'
+  name: '${namePrefix}-alerts'
   location: 'global'
   properties: {
-    groupShortName: 'ddns'
+    groupShortName: namePrefix
     enabled: true
     emailReceivers: [
       {
@@ -26,10 +27,10 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
 
 // Any 5xx response. Success is not derived from the status code (a 400 is Success=true), so match ResultCode too.
 resource errorAlert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
-  name: 'ddns-server-error'
+  name: '${namePrefix}-server-error'
   location: location
   properties: {
-    displayName: 'ddns: 5xx response'
+    displayName: '${namePrefix}: 5xx response'
     description: 'At least one request returned 5xx in the last 6 h. Query it in AppRequests.'
     severity: 2
     enabled: true
@@ -60,15 +61,15 @@ resource errorAlert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
 // Availability probe: GET /api/health every 15 min from three locations. This is what catches
 // a hang at the instance cap, which never reaches the app and so never logs a 5xx.
 resource healthTest 'Microsoft.Insights/webtests@2022-06-15' = {
-  name: 'ddns-health'
+  name: '${namePrefix}-health'
   location: location
   kind: 'standard'
   tags: {
     'hidden-link:${appInsightsId}': 'Resource'
   }
   properties: {
-    Name: 'ddns-health'
-    SyntheticMonitorId: 'ddns-health'
+    Name: '${namePrefix}-health'
+    SyntheticMonitorId: '${namePrefix}-health'
     Description: 'GET /api/health, expects 200 and "status": "OK"'
     Kind: 'standard'
     Enabled: true
@@ -94,7 +95,7 @@ resource healthTest 'Microsoft.Insights/webtests@2022-06-15' = {
 }
 
 resource healthDown 'Microsoft.Insights/metricAlerts@2018-03-01' = {
-  name: 'ddns-health-down'
+  name: '${namePrefix}-health-down'
   location: 'global'
   tags: {
     'hidden-link:${appInsightsId}': 'Resource'

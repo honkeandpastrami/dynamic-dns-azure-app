@@ -14,20 +14,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-
-      - name: Lockfile is up to date
-        run: uv lock --check
-
-      - run: uv sync --locked
-
-      - name: Production requirements export cleanly
-        run: uv export --no-dev --frozen --no-hashes -o "$RUNNER_TEMP/requirements.txt"
+      # rustup installs the toolchain in rust-toolchain.toml on first use.
+      - name: Install build tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          cargo install --locked cargo-llvm-cov@0.9.4
 
       - name: Lint workflows and scripts
         run: |
-          uvx --from actionlint-py actionlint
-          shellcheck scripts/smoke_test.sh scripts/tests/*.sh scripts/version scripts/release-version scripts/deploy-infra scripts/prune-packages
+          pipx run --spec actionlint-py actionlint
+          shellcheck scripts/smoke_test.sh scripts/tests/*.sh scripts/version scripts/release-version scripts/deploy-infra scripts/prune-packages scripts/build-package
 
       - name: Script tests
         run: |
@@ -41,14 +37,17 @@ jobs:
 
       - name: Workbook is up to date with its generator
         run: |
-          uv run python ops/build_workbook.py
+          python3 ops/build_workbook.py
           git diff --exit-code ops/workbook.json
 
-      - run: uv run ruff check .
+      - run: cargo fmt --check
 
-      - run: uv run ruff format --check .
+      - run: cargo clippy --locked --all-targets -- -D warnings
 
-      - run: uv run ty check src
+      - name: Tests (90% line coverage)
+        run: cargo llvm-cov --locked --fail-under-lines 90
 
-      - name: Tests (coverage gate in pyproject.toml)
-        run: uv run pytest
+      - name: Package runs on the Functions host
+        run: |
+          scripts/build-package 0.0.0 "$GITHUB_SHA" "$RUNNER_TEMP/release.zip"
+          scripts/tests/package.sh "$RUNNER_TEMP/release.zip" 0.0.0 "$GITHUB_SHA"
