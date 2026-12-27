@@ -15,7 +15,14 @@ param userAssignedIdentityName string = '${functionAppName}-identity'
 param dnsZoneName string
 @description('Custom hostname bound to the app, e.g. ddns.example.com. Empty: no binding (its managed certificate must exist first).')
 param customHostname string = ''
+@description('Use certificates of the app itself (Microsoft.Web/sites/certificates), the model for Flex Consumption. Set it when the app is first created: apps created without it have no migration path.')
+param siteScopedCertificates bool = false
+@description('Name of the managed certificate of customHostname, as the portal created it.')
+param certificateName string = '${customHostname}-${functionAppName}'
 param alertEmail string
+@description('Prefix of the alert names. Apps that share a resource group need different ones.')
+@maxLength(12)
+param alertNamePrefix string = 'ddns'
 
 // GitHub OIDC: the repository whose deploy workflow logs in as the user-assigned identity, as it appears in GitHub's
 // `sub` claim: `owner@owner-id/name@repo-id` for repositories created after 2026-07-15 (or opted in to immutable
@@ -24,9 +31,9 @@ param githubRepository string
 param githubEnvironment string = 'production'
 param federatedCredentialName string = 'github-${uniqueString(githubRepository)}'
 
-// Flex Consumption runs Python HTTP at concurrency 1 per instance, so this is also the number of concurrent
-// requests. At 3, requests beyond 3 concurrent hung instead of queueing (an outage); 10 is a judgment call that was
-// not load-tested.
+// An instance of 512 MB serves 4 HTTP requests at a time (the Flex Consumption default). Requests beyond what all
+// instances can serve hung instead of queueing (an outage, when this was 3 and the app served 1 at a time per
+// instance); 10 is a judgment call that was not load-tested.
 param maximumInstanceCount int = 10
 param instanceMemoryMB int = 512
 
@@ -160,7 +167,7 @@ resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
   }
 }
 
-resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
+resource functionApp 'Microsoft.Web/sites@2024-11-01' = {
   name: functionAppName
   location: location
   kind: 'functionapp,linux'
@@ -179,6 +186,9 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
     clientAffinityEnabled: false
     publicNetworkAccess: 'Enabled'
     keyVaultReferenceIdentity: 'SystemAssigned'
+    // Documented for the 2024-11-01 API but missing from Bicep's type definition.
+    #disable-next-line BCP037
+    siteScopedCertificatesEnabled: siteScopedCertificates
     siteConfig: {
       // These replace the app's whole settings list on every deploy: a setting not listed here is removed.
       appSettings: [
@@ -204,8 +214,8 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
         }
       }
       runtime: {
-        name: 'python'
-        version: '3.12'
+        name: 'custom' // the Rust binary, a custom handler (function/host.json)
+        version: '1.0'
       }
       scaleAndConcurrency: {
         maximumInstanceCount: maximumInstanceCount
@@ -253,12 +263,17 @@ resource blobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-// Custom hostname with a free App Service managed certificate. The certificate is only read: Azure rejects creating
-// or updating it through this endpoint on a Flex Consumption plan ("use Microsoft.Web/sites/certificates"), and that
-// endpoint cannot read the existing one. It was created in the portal; renewal is automatic. The DNS records it
-// needs (CNAME and `asuid.` TXT for the hostname) are records, so they stay outside Bicep.
-resource certificate 'Microsoft.Web/certificates@2024-04-01' existing = if (!empty(customHostname)) {
-  name: '${customHostname}-${functionAppName}'
+// Custom hostname with a free App Service managed certificate. The certificate is only read: it is created in the
+// portal, and renewal is automatic. It belongs to the app (siteScopedCertificates) or, in apps created before that
+// existed, to the resource group; neither endpoint can read the other's. The DNS records it needs (CNAME and
+// `asuid.` TXT for the hostname) are records, so they stay outside Bicep.
+resource siteCertificate 'Microsoft.Web/sites/certificates@2024-11-01' existing = if (!empty(customHostname) && siteScopedCertificates) {
+  parent: functionApp
+  name: certificateName
+}
+
+resource certificate 'Microsoft.Web/certificates@2024-04-01' existing = if (!empty(customHostname) && !siteScopedCertificates) {
+  name: certificateName
 }
 
 resource hostnameBinding 'Microsoft.Web/sites/hostNameBindings@2024-04-01' = if (!empty(customHostname)) {
@@ -267,17 +282,18 @@ resource hostnameBinding 'Microsoft.Web/sites/hostNameBindings@2024-04-01' = if 
   properties: {
     hostNameType: 'Verified'
     sslState: 'SniEnabled'
-    thumbprint: certificate!.properties.thumbprint
+    thumbprint: siteScopedCertificates ? siteCertificate!.properties.thumbprint : certificate!.properties.thumbprint
   }
 }
 
 module alerts '../ops/alerts.bicep' = {
-  name: 'alerts'
+  name: '${alertNamePrefix}-alerts'
   params: {
     workspaceId: workspace.id
     location: location
     appInsightsId: appInsights.id
     alertEmail: alertEmail
+    namePrefix: alertNamePrefix
     healthUrl: 'https://${empty(customHostname) ? functionApp.properties.defaultHostName : customHostname}/api/health'
   }
 }

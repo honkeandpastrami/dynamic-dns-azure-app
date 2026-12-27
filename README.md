@@ -1,6 +1,9 @@
 # dynamic-dns-azure-app
 
-Routes: `GET /api/update` (key auth) · `GET /api/ready` (key auth, checks DNS zone access) · `GET /api/health` (anonymous, returns `{status, version, commit, python}`)
+A dynamic DNS endpoint for a zone in Azure DNS, written in Rust. It runs on Azure Functions as a
+[custom handler](https://learn.microsoft.com/en-us/azure/azure-functions/functions-custom-handlers).
+
+Routes: `GET /api/update` (key auth) · `GET /api/ready` (key auth, checks DNS zone access) · `GET /api/health` (anonymous, returns `{status, version, commit, python}`; `python` is always `n/a`, kept from when the app was Python)
 
 ## Query parameters
 
@@ -32,15 +35,25 @@ Each `/api/update` call emits one `ddns_event {json}` trace (outcome, status, re
 
 ## Local dev
 
+[rustup](https://rustup.rs) installs the pinned toolchain (`rust-toolchain.toml`) on first use.
+
 ```bash
-uv sync
-uv run ruff check . && uv run ruff format --check . && uv run ty check src && uv run pytest
+cargo fmt --check && cargo clippy --all-targets && cargo test
 ```
 
-Tests enforce a 90% coverage gate (`pyproject.toml`).
+CI also enforces 90% line coverage: `cargo llvm-cov --fail-under-lines 90`.
 
-Dependencies are pinned in `uv.lock`. `src/requirements.txt` is generated from it at release time (not committed),
-so Dependabot's lockfile-only updates need no follow-up. To add or upgrade:
+To run the app on the real Functions host, with Docker, `musl-tools`, `zip` and `jq` installed:
+
 ```bash
-uv add <package>      # or: uv lock --upgrade
+scripts/build-package 0.0.0 dev                  # writes release.zip
+scripts/tests/package.sh release.zip 0.0.0 dev   # runs it in the host's container and checks the routes
 ```
+
+| Path | Contents |
+|---|---|
+| `src/host.rs` | The protocol between the Functions host and the app |
+| `src/app.rs` | The three routes |
+| `src/request.rs`, `src/validators.rs` | Reading and checking the caller's input |
+| `src/dns.rs` | Azure DNS REST calls: login, retries |
+| `function/` | `host.json` and one `function.json` per route |

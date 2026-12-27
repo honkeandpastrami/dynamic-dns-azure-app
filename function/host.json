@@ -18,6 +18,12 @@
         "id": "Microsoft.Azure.Functions.ExtensionBundle",
         "version": "[4.*, 5.0.0)"
     },
+    "customHandler": {
+        "description": {
+            "defaultExecutablePath": "handler"
+        },
+        "enableProxyingHttpRequest": false
+    },
     "functionTimeout": "00:01:00",
     "healthMonitor": {
         "enabled": true,

@@ -13,15 +13,19 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
     labels: [dependencies, "release:patch"]
-  # Only uv.lock: src/requirements.txt is generated from it at release time.
-  - package-ecosystem: uv
+  - package-ecosystem: cargo
     directory: /
-    versioning-strategy: lockfile-only
     schedule:
       interval: weekly
       day: friday
     groups:
-      uv:
+      cargo:
         patterns: ["*"]
         update-types: [minor, patch]
+    labels: [dependencies, "release:patch"]
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
+      day: friday
     labels: [dependencies, "release:patch"]
