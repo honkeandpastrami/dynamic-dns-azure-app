@@ -165,11 +165,9 @@ impl App {
             status: &'a str,
             version: &'a str,
             commit: &'a str,
-            /// Kept for clients of the Python app that read it.
-            python: &'a str,
         }
         let BuildInfo { version, commit } = &self.build_info;
-        Response::json(200, &Health { status: "OK", version, commit, python: "n/a" })
+        Response::json(200, &Health { status: "OK", version, commit })
     }
 
     /// Deep check: proves the managed identity can read the DNS zone.
@@ -529,17 +527,14 @@ mod tests {
     fn build_info_reaches_health() {
         let path = env::temp_dir().join(format!("build-{}.json", Uuid::new_v4()));
         let health = |build_info| App::with_dns_zone(None, build_info).health().body;
-        let dev = r#"{"status":"OK","version":"dev","commit":"dev","python":"n/a"}"#;
+        let dev = r#"{"status":"OK","version":"dev","commit":"dev"}"#;
         assert_eq!(health(BuildInfo::load(&path)), dev);
 
         fs::write(&path, "not json").unwrap();
         assert_eq!(health(BuildInfo::load(&path)), dev);
 
         fs::write(&path, r#"{"version": "1.2.3", "commit": "abc1234", "built_at": "now"}"#).unwrap();
-        assert_eq!(
-            health(BuildInfo::load(&path)),
-            r#"{"status":"OK","version":"1.2.3","commit":"abc1234","python":"n/a"}"#
-        );
+        assert_eq!(health(BuildInfo::load(&path)), r#"{"status":"OK","version":"1.2.3","commit":"abc1234"}"#);
         fs::remove_file(&path).unwrap();
     }
 

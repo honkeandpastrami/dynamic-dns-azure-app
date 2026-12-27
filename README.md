@@ -3,7 +3,7 @@
 A dynamic DNS endpoint for a zone in Azure DNS, written in Rust. It runs on Azure Functions as a
 [custom handler](https://learn.microsoft.com/en-us/azure/azure-functions/functions-custom-handlers).
 
-Routes: `GET /api/update` (key auth) · `GET /api/ready` (key auth, checks DNS zone access) · `GET /api/health` (anonymous, returns `{status, version, commit, python}`; `python` is always `n/a`, kept from when the app was Python)
+Routes: `GET /api/update` (key auth) · `GET /api/ready` (key auth, checks DNS zone access) · `GET /api/health` (anonymous, returns `{status, version, commit}`)
 
 ## Query parameters
 

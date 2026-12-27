@@ -53,8 +53,8 @@ for _ in $(seq 60); do
     [ -n "$health" ] && break
     sleep 1
 done
-got=$(jq -r '[.status, .version, .commit, .python] | join(" ")' <<< "$health" || true)
-[ "$got" = "OK $version $commit n/a" ] || fail "/api/health answered '$health'"
+got=$(jq -r '[.status, .version, .commit] | join(" ")' <<< "$health" || true)
+[ "$got" = "OK $version $commit" ] || fail "/api/health answered '$health'"
 
 expect 401 "" /api/ready
 expect 401 "" "/api/update?domain=home&ip=192.0.2.1"
