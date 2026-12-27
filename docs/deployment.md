@@ -2,10 +2,12 @@
 
 ## Release
 
-Every merge to `main` runs CI, then is tagged `vX.Y.Z` with a GitHub Release (`release.yml`). The release carries
-the deployment package `release.zip` (the compiled binary and its `function/` files, from `scripts/build-package`) and
-the scripts the deploy runs; releases are immutable, so these are fixed once
-published. The PR's labels pick the bump; the largest wins:
+Every merge to `main` runs CI, then `release.yml` tags it `vX.Y.Z` and publishes an immutable GitHub Release with:
+
+- `release.zip`: the deployment package, built by `scripts/build-package`
+- `smoke_test.sh` and `prune-packages`: the scripts the deploy runs
+
+The PR's labels pick the version bump; the largest wins:
 
 | Label | Bump |
 |---|---|
@@ -17,10 +19,6 @@ Dependabot PRs are always a patch. The first release is `1.0.0`. `scripts/versio
 `/api/health` reports the running one.
 
 ## Deploy
-
-Releases from `4.0.0` are the Rust app and run only on a Function App created with the `custom` runtime, which
-`infra/main.bicep` sets. A Function App created for the Python releases (`3.x` and older) stays on those: deploy the
-Rust app to a new one ([infrastructure.md](infrastructure.md#a-second-app-in-the-same-resource-group)).
 
 From your own repository, call the reusable workflow pinned to a release:
 

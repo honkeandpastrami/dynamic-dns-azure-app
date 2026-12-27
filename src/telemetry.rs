@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-/// The log lines of one invocation. The Functions host writes them to Application Insights.
+/// Log lines of one invocation. The Functions host sends them to Application Insights, all at `Information`.
 #[derive(Debug, Default)]
 pub struct Log(Vec<String>);
 
@@ -9,8 +9,7 @@ impl Log {
         self.0.push(message.into());
     }
 
-    /// Add one machine-parsable line (`ddns_event {json}`) so KQL can `parse_json()` it. Every event carries the
-    /// running version.
+    /// Adds a `ddns_event {json}` line, the format the queries in `ops/` parse.
     pub fn event(&mut self, version: &str, mut fields: Value) {
         fields["version"] = version.into();
         self.0.push(format!("ddns_event {fields}"));

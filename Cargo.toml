@@ -1,12 +1,15 @@
 [package]
 name = "dynamic-dns-azure-app"
-version = "0.0.0" # the version is the git tag (scripts/version); nothing in the repo holds it
+version = "0.0.0" # unused: the version is the git tag (scripts/version)
 edition = "2024"
 rust-version = "1.88"
 publish = false
 
+[lib]
+name = "ddns"
+
 [[bin]]
-name = "handler" # host.json starts it by this name
+name = "handler" # defaultExecutablePath in function/host.json
 path = "src/main.rs"
 
 [dependencies]
@@ -29,6 +32,10 @@ unsafe_code = "forbid"
 [lints.clippy]
 all = { level = "deny", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
+# For published libraries; the lib target only serves the binary and the tests.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
 
 [profile.release]
 lto = true

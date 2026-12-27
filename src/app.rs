@@ -13,29 +13,12 @@ use crate::{
 
 const LOGGED_HEADER_CHARS: usize = 200;
 
-pub struct Config {
-    pub resource_group: Option<String>,
-    pub dns_zone: Option<String>,
-    pub subscription_id: Option<String>,
-}
-
-impl Config {
-    pub fn from_env() -> Self {
-        let var = |name| env::var(name).ok().filter(|value| !value.is_empty());
-        Self {
-            resource_group: var("AZURE_RESOURCE_GROUP"),
-            dns_zone: var("AZURE_DNS_ZONE"),
-            subscription_id: var("AZURE_SUBSCRIPTION_ID"),
-        }
-    }
-}
-
-/// Version and commit stamped into build.json at release time.
+/// `build.json`, written by `scripts/build-package`.
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub struct BuildInfo {
-    version: String,
-    commit: String,
+    pub version: String,
+    pub commit: String,
 }
 
 impl Default for BuildInfo {
@@ -45,7 +28,7 @@ impl Default for BuildInfo {
 }
 
 impl BuildInfo {
-    /// Read `path`; a missing or corrupt file means a dev build.
+    /// A missing or invalid file gives version and commit `dev`.
     pub fn load(path: &Path) -> Self {
         fs::read(path).ok().and_then(|json| serde_json::from_slice(&json).ok()).unwrap_or_default()
     }
@@ -69,7 +52,7 @@ impl Response {
     }
 }
 
-/// Why `/api/update` refused a request.
+/// Why `/api/update` refused a request, in the order it checks.
 #[derive(Debug, PartialEq)]
 enum Rejection {
     Config,
@@ -85,7 +68,7 @@ impl Rejection {
         if *self == Self::Config { 500 } else { 400 }
     }
 
-    /// The `reason` in the event; the workbook groups by it.
+    /// The `reason` field of the event.
     fn reason(&self) -> &'static str {
         match self {
             Self::Config => "config",
@@ -109,7 +92,6 @@ impl Rejection {
     }
 }
 
-/// What a valid `/api/update` call asks for.
 #[derive(Debug, PartialEq)]
 enum Action {
     Clear,
@@ -134,29 +116,31 @@ impl Action {
     }
 }
 
-struct Zone {
-    name: String,
-    client: azure_core::Result<DnsZone>,
+pub struct Zone {
+    pub name: String,
+    pub client: azure_core::Result<DnsZone>,
+}
+
+impl Zone {
+    /// `None` unless both `AZURE_RESOURCE_GROUP` and `AZURE_DNS_ZONE` are set.
+    pub fn from_env() -> Option<Self> {
+        let var = |name| env::var(name).ok().filter(|value| !value.is_empty());
+        let resource_group = var("AZURE_RESOURCE_GROUP")?;
+        let name = var("AZURE_DNS_ZONE")?;
+        let client = DnsZone::new(&resource_group, &name, var("AZURE_SUBSCRIPTION_ID"));
+        Some(Self { name, client })
+    }
 }
 
 pub struct App {
-    build_info: BuildInfo,
-    /// `None` if the resource group or the zone is not configured.
+    /// `None` makes `/api/ready` and `/api/update` answer 500 (reason `config`).
     zone: Option<Zone>,
+    build_info: BuildInfo,
 }
 
 impl App {
-    pub fn new(config: Config, build_info: BuildInfo) -> Self {
-        let zone = config.resource_group.zip(config.dns_zone).map(|(resource_group, name)| Zone {
-            client: DnsZone::new(&resource_group, &name, config.subscription_id),
-            name,
-        });
-        Self { build_info, zone }
-    }
-
-    #[cfg(test)]
-    pub fn with_dns_zone(zone: Option<DnsZone>, build_info: BuildInfo) -> Self {
-        Self { build_info, zone: zone.map(|client| Zone { name: "zone.com".into(), client: Ok(client) }) }
+    pub fn new(zone: Option<Zone>, build_info: BuildInfo) -> Self {
+        Self { zone, build_info }
     }
 
     pub fn health(&self) -> Response {
@@ -170,7 +154,7 @@ impl App {
         Response::json(200, &Health { status: "OK", version, commit })
     }
 
-    /// Deep check: proves the managed identity can read the DNS zone.
+    /// Checks that the managed identity can read the DNS zone.
     pub async fn ready(&self, log: &mut Log) -> Response {
         let Some(zone) = &self.zone else {
             return Response::json(500, &json!({"status": "KO", "reason": "config"}));
@@ -245,7 +229,7 @@ impl App {
             .or_else(|| request.header("X-Real-IP-IPv6"));
 
         if !clear {
-            // `ip` and X-Forwarded-For can hold either version; an explicit `ipv6` wins over an IPv6 found there.
+            // Either IP version; `ipv6` takes precedence over an IPv6 address found here.
             if let Some(ip) = request.client_ip() {
                 match parse_ip(&ip) {
                     None => return Err(Rejection::InvalidIp(ip)),
@@ -264,7 +248,6 @@ impl App {
         Ok((zone, domain, if clear { Action::Clear } else { Action::Update { ipv4, ipv6 } }))
     }
 
-    /// Log why a request was refused, with the headers needed to diagnose it, and build the response.
     fn reject(&self, request: &HttpRequest, rejection: &Rejection, id: &str, log: &mut Log) -> Response {
         let header =
             |name| -> String { request.header(name).unwrap_or_default().chars().take(LOGGED_HEADER_CHARS).collect() };
@@ -284,8 +267,7 @@ impl App {
     }
 }
 
-/// Apply `action` in the zone, adding one line per change to `lines`. It stops at the first failure and returns the
-/// line to show the caller.
+/// Adds one line per change to `lines` and stops at the first failure. The error is the line for the caller.
 async fn apply(
     zone: &Zone,
     domain: &str,
@@ -349,199 +331,4 @@ async fn update(
 
 fn elapsed_ms(since: Instant) -> u64 {
     since.elapsed().as_millis().try_into().unwrap_or(u64::MAX)
-}
-
-#[cfg(test)]
-mod tests {
-    use azure_core::http::Method;
-    use serde_json::Value;
-
-    use super::*;
-    use crate::testing::{FakeArm, app, dns_zone};
-
-    fn request(query: &[(&str, &str)], headers: &[(&str, &str)]) -> HttpRequest {
-        HttpRequest {
-            query: query.iter().map(|&(k, v)| (k.into(), v.into())).collect(),
-            headers: headers.iter().map(|&(k, v)| (k.into(), vec![v.into()])).collect(),
-        }
-    }
-
-    /// Call `/api/update`; returns the response and the single event it logged.
-    async fn update(app: &App, query: &[(&str, &str)], headers: &[(&str, &str)]) -> (Response, Value) {
-        let mut log = Log::default();
-        let response = app.update(&request(query, headers), &mut log).await;
-        let lines = log.into_lines();
-        let events: Vec<_> = lines.iter().filter_map(|line| line.strip_prefix("ddns_event ")).collect();
-        let [event] = events[..] else { panic!("expected one event in {lines:?}") };
-        (response, serde_json::from_str(event).unwrap())
-    }
-
-    fn unconfigured() -> App {
-        App::with_dns_zone(None, BuildInfo::default())
-    }
-
-    #[tokio::test]
-    async fn rejections_name_the_first_problem() {
-        for (query, headers, reason, message) in [
-            (&[][..], &[][..], "missing_domain", "Please pass 'domain' in the query string"),
-            (&[("domain", "")], &[], "missing_domain", "Please pass 'domain' in the query string"),
-            (&[("domain", "bad!domain"), ("ip", "1.2.3.4")], &[], "invalid_domain", "Invalid domain"),
-            (&[("domain", "home")], &[], "no_ip", "No IP address provided"),
-            (&[("domain", "home"), ("ip", "999.1.1.1")], &[], "invalid_ip", "Invalid IP address: 999.1.1.1"),
-            (&[("domain", "home")], &[("X-Forwarded-For", "junk")], "invalid_ip", "Invalid IP address: junk"),
-            (&[("domain", "home"), ("ipv6", "nope")], &[], "invalid_ipv6", "Invalid IPv6 address: nope"),
-            (&[("domain", "home"), ("ipv6", "x"), ("clear", "true")], &[], "invalid_ipv6", "Invalid IPv6 address: x"),
-        ] {
-            let arm = FakeArm::default();
-            let (response, event) = update(&app(&arm), query, headers).await;
-            assert_eq!(response, Response::text(400, message));
-            assert_eq!(event["outcome"], "rejected");
-            assert_eq!(event["reason"], reason);
-            assert_eq!(event["status"], 400);
-            assert!(arm.requests().is_empty());
-        }
-    }
-
-    #[tokio::test]
-    async fn missing_configuration_is_a_server_error() {
-        let (response, event) = update(&unconfigured(), &[], &[]).await;
-        assert_eq!(response, Response::text(500, "Configuration error: Missing required environment variables"));
-        assert_eq!(event["reason"], "config");
-    }
-
-    #[tokio::test]
-    async fn rejection_event_has_the_diagnostic_headers() {
-        let forwarded = "é".repeat(1000);
-        let headers = [("x-forwarded-for", forwarded.as_str()), ("User-Agent", "x\n[evil] rejected")];
-        let mut log = Log::default();
-        app(&FakeArm::default()).update(&request(&[], &headers), &mut log).await;
-        let line = log.into_lines().pop().unwrap();
-        assert!(!line.contains('\n'));
-        let mut event: Value = serde_json::from_str(line.strip_prefix("ddns_event ").unwrap()).unwrap();
-        assert!(event["correlation_id"].take().is_string());
-        assert_eq!(
-            event,
-            json!({
-                "event": "update",
-                "outcome": "rejected",
-                "reason": "missing_domain",
-                "status": 400,
-                "correlation_id": null,
-                "xff": "é".repeat(200),
-                "user_agent": "x\n[evil] rejected",
-                "version": "dev",
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn updates_both_records() {
-        let arm = FakeArm::default();
-        let query = [("domain", "home"), ("ip", "1.2.3.4"), ("ipv6", "2001:db8::1"), ("verbose", "True")];
-        let (response, event) = update(&app(&arm), &query, &[("X-Forwarded-For", "9.9.9.9:1")]).await;
-        assert_eq!(
-            response,
-            Response::text(
-                200,
-                "Updated A record for home to 1.2.3.4\nUpdated AAAA record for home to 2001:db8::1\nOK"
-            )
-        );
-        assert_eq!(arm.requests().len(), 2);
-        assert_eq!(event["outcome"], "ok");
-        assert_eq!(event["status"], 200);
-        assert_eq!(event["domain"], "home");
-        assert_eq!(event["action"], "update");
-        assert_eq!(event["ip_family"], "v4+v6");
-        assert!(event["dns_ms"].is_u64() && event["total_ms"].is_u64());
-    }
-
-    #[tokio::test]
-    async fn addresses_go_to_the_record_of_their_version() {
-        for (query, headers, family, lines) in [
-            (&[][..], &[("X-Forwarded-For", "203.0.113.7:51234")][..], "v4", "A record for home to 203.0.113.7"),
-            (&[], &[("X-Forwarded-For", "[2001:db8::1]:5")], "v6", "AAAA record for home to 2001:db8::1"),
-            (&[("ip", "2001:db8::1")], &[], "v6", "AAAA record for home to 2001:db8::1"),
-            (&[("ip", "2001:db8::1"), ("ipv6", "2001:db8::2")], &[], "v6", "AAAA record for home to 2001:db8::2"),
-            (&[], &[("X-Forwarded-For-IPv6", "2001:db8::3")], "v6", "AAAA record for home to 2001:db8::3"),
-            (&[], &[("X-Real-IP-IPv6", "2001:db8::4")], "v6", "AAAA record for home to 2001:db8::4"),
-        ] {
-            let query = [&[("domain", "home"), ("verbose", "true")], query].concat();
-            let (response, event) = update(&app(&FakeArm::default()), &query, headers).await;
-            assert_eq!(response, Response::text(200, format!("Updated {lines}\nOK")));
-            assert_eq!(event["ip_family"], family);
-        }
-    }
-
-    #[tokio::test]
-    async fn clear_deletes_both_records_and_ignores_the_ip() {
-        let arm = FakeArm::new([(200, ""), (404, "")]);
-        let query = [("domain", "home"), ("clear", "true"), ("verbose", "true")];
-        let (response, event) = update(&app(&arm), &query, &[("X-Forwarded-For", "garbage")]).await;
-        assert_eq!(response, Response::text(200, "Cleared A record for home\nNo AAAA record to clear for home\nOK"));
-        assert!(arm.requests().iter().all(|request| request.method == Method::Delete));
-        assert_eq!(event["action"], "clear");
-        assert_eq!(event["ip_family"], Value::Null);
-    }
-
-    #[tokio::test]
-    async fn failures_are_reported() {
-        let query = [("domain", "home"), ("ip", "1.2.3.4"), ("ipv6", "2001:db8::1")];
-        let arm = FakeArm::new([(403, "")]);
-        let (response, event) = update(&app(&arm), &query, &[]).await;
-        assert_eq!(response, Response::text(500, "KO"));
-        assert_eq!(event["outcome"], "error");
-        assert_eq!(event["status"], 500);
-        assert_eq!(arm.requests().len(), 1, "stops at the first failure");
-
-        let verbose = [&query[..], &[("verbose", "true")]].concat();
-        let (response, _) = update(&app(&FakeArm::new([(200, ""), (403, "")])), &verbose, &[]).await;
-        assert_eq!(
-            response,
-            Response::text(500, "Updated A record for home to 1.2.3.4\nFailed to update DNS record\nKO")
-        );
-    }
-
-    #[tokio::test]
-    async fn subscription_lookup_failure_is_unexpected() {
-        let app = App::with_dns_zone(Some(dns_zone(&FakeArm::new([(403, "")]), None)), BuildInfo::default());
-        let query = [("domain", "home"), ("ip", "1.2.3.4"), ("verbose", "true")];
-        let (response, event) = update(&app, &query, &[]).await;
-        assert_eq!(response, Response::text(500, "An unexpected error occurred\nKO"));
-        assert_eq!(event["outcome"], "error");
-    }
-
-    #[tokio::test]
-    async fn ready_checks_the_zone() {
-        let mut log = Log::default();
-        let response = app(&FakeArm::default()).ready(&mut log).await;
-        assert_eq!(response, Response::json(200, &json!({"status": "OK", "zone": "zone.com"})));
-
-        let response = app(&FakeArm::new([(403, "")])).ready(&mut log).await;
-        assert_eq!(response, Response::json(503, &json!({"status": "KO", "reason": "dns_access"})));
-
-        let response = unconfigured().ready(&mut log).await;
-        assert_eq!(response, Response::json(500, &json!({"status": "KO", "reason": "config"})));
-    }
-
-    #[test]
-    fn build_info_reaches_health() {
-        let path = env::temp_dir().join(format!("build-{}.json", Uuid::new_v4()));
-        let health = |build_info| App::with_dns_zone(None, build_info).health().body;
-        let dev = r#"{"status":"OK","version":"dev","commit":"dev"}"#;
-        assert_eq!(health(BuildInfo::load(&path)), dev);
-
-        fs::write(&path, "not json").unwrap();
-        assert_eq!(health(BuildInfo::load(&path)), dev);
-
-        fs::write(&path, r#"{"version": "1.2.3", "commit": "abc1234", "built_at": "now"}"#).unwrap();
-        assert_eq!(health(BuildInfo::load(&path)), r#"{"status":"OK","version":"1.2.3","commit":"abc1234"}"#);
-        fs::remove_file(&path).unwrap();
-    }
-
-    #[tokio::test]
-    async fn events_carry_the_version() {
-        let build_info = BuildInfo { version: "1.2.3".into(), commit: "abc1234".into() };
-        let (_, event) = update(&App::with_dns_zone(None, build_info), &[], &[]).await;
-        assert_eq!(event["version"], "1.2.3");
-    }
 }

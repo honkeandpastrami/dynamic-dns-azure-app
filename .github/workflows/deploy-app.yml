@@ -118,7 +118,7 @@ jobs:
           app-name: ${{ inputs.app-name }}
           slot-name: 'Production'
           package: app
-          remote-build: false # the package holds the compiled binary
+          remote-build: false
 
   verify:
     runs-on: ubuntu-latest

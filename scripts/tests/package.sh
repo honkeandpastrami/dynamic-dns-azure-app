@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Run a deployment package on the real Functions host, in Docker, and check what only the host can show: that the
-# binary starts there, the routes and their keys, and that the caller's X-Forwarded-For arrives. Nothing here reaches
-# Azure.
+# Run a deployment package on the Functions host in Docker. Checks startup, routes, function keys and that
+# X-Forwarded-For reaches the app. Makes no Azure calls.
 #   scripts/tests/package.sh PACKAGE EXPECTED_VERSION EXPECTED_COMMIT
 
 set -euo pipefail

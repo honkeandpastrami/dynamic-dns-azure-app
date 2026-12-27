@@ -15,12 +15,12 @@ param userAssignedIdentityName string = '${functionAppName}-identity'
 param dnsZoneName string
 @description('Custom hostname bound to the app, e.g. ddns.example.com. Empty: no binding (its managed certificate must exist first).')
 param customHostname string = ''
-@description('Use certificates of the app itself (Microsoft.Web/sites/certificates), the model for Flex Consumption. Set it when the app is first created: apps created without it have no migration path.')
+@description('true: the certificate belongs to the app (Microsoft.Web/sites/certificates). false: to the resource group (Microsoft.Web/certificates). Cannot be turned on after the app is created.')
 param siteScopedCertificates bool = false
-@description('Name of the managed certificate of customHostname, as the portal created it.')
+@description('Name of the managed certificate of customHostname, as shown in the portal.')
 param certificateName string = '${customHostname}-${functionAppName}'
 param alertEmail string
-@description('Prefix of the alert names. Apps that share a resource group need different ones.')
+@description('Prefix of the alert names, unique per app in the resource group.')
 @maxLength(12)
 param alertNamePrefix string = 'ddns'
 
@@ -31,9 +31,8 @@ param githubRepository string
 param githubEnvironment string = 'production'
 param federatedCredentialName string = 'github-${uniqueString(githubRepository)}'
 
-// An instance of 512 MB serves 4 HTTP requests at a time (the Flex Consumption default). Requests beyond what all
-// instances can serve hung instead of queueing (an outage, when this was 3 and the app served 1 at a time per
-// instance); 10 is a judgment call that was not load-tested.
+// Capacity is maximumInstanceCount x 4 concurrent HTTP requests (the platform default for 512 MB instances). Requests
+// beyond it hang instead of queueing. 10 is not load-tested.
 param maximumInstanceCount int = 10
 param instanceMemoryMB int = 512
 
@@ -186,7 +185,7 @@ resource functionApp 'Microsoft.Web/sites@2024-11-01' = {
     clientAffinityEnabled: false
     publicNetworkAccess: 'Enabled'
     keyVaultReferenceIdentity: 'SystemAssigned'
-    // Documented for the 2024-11-01 API but missing from Bicep's type definition.
+    // Missing from Bicep's type definition.
     #disable-next-line BCP037
     siteScopedCertificatesEnabled: siteScopedCertificates
     siteConfig: {
@@ -214,7 +213,7 @@ resource functionApp 'Microsoft.Web/sites@2024-11-01' = {
         }
       }
       runtime: {
-        name: 'custom' // the Rust binary, a custom handler (function/host.json)
+        name: 'custom' // custom handler, function/host.json
         version: '1.0'
       }
       scaleAndConcurrency: {
@@ -263,10 +262,8 @@ resource blobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-// Custom hostname with a free App Service managed certificate. The certificate is only read: it is created in the
-// portal, and renewal is automatic. It belongs to the app (siteScopedCertificates) or, in apps created before that
-// existed, to the resource group; neither endpoint can read the other's. The DNS records it needs (CNAME and
-// `asuid.` TXT for the hostname) are records, so they stay outside Bicep.
+// Custom hostname with a free App Service managed certificate. The certificate is created in the portal, renews
+// automatically and is only read here. Not managed: the CNAME and `asuid.` TXT records the hostname needs.
 resource siteCertificate 'Microsoft.Web/sites/certificates@2024-11-01' existing = if (!empty(customHostname) && siteScopedCertificates) {
   parent: functionApp
   name: certificateName

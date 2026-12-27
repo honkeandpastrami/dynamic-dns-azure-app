@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Build the deployment package: the static Linux binary, the function definitions and build.json, which /api/health
-# reports.
+# Build the deployment package: static Linux binary, function/ and build.json (version and commit for /api/health).
 #   scripts/build-package VERSION COMMIT [OUTPUT=release.zip]
-# Needs the musl C toolchain (Debian and Ubuntu: musl-tools) and zip.
+# Needs zip and a musl C compiler (Debian, Ubuntu: musl-tools).
 set -euo pipefail
 
 version=${1:?version}
@@ -10,7 +9,7 @@ commit=${2:?commit}
 output=$(realpath -m "${3:-release.zip}")
 
 cd "$(dirname "$0")/.."
-target=x86_64-unknown-linux-musl # static, so the C library of the Functions host doesn't matter
+target=x86_64-unknown-linux-musl # static: independent of the host image's glibc
 cargo build --release --locked --target "$target"
 
 package=$(mktemp -d)

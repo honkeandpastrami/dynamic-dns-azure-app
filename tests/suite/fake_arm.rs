@@ -17,14 +17,14 @@ use azure_core::{
 };
 use serde_json::Value;
 
-use crate::{
-    app::{App, BuildInfo},
+use ddns::{
+    app::{App, BuildInfo, Zone},
     dns::{DnsZone, client_options},
 };
 
 pub const SUBSCRIPTION: &str = "sub";
 
-/// Records the requests and answers them with the given statuses and bodies, then with 200.
+/// Records requests. Answers with the given statuses and bodies in order, then with 200.
 #[derive(Clone, Debug, Default)]
 pub struct FakeArm(Arc<Mutex<State>>);
 
@@ -85,6 +85,10 @@ pub fn dns_zone(arm: &FakeArm, subscription_id: Option<&str>) -> DnsZone {
     DnsZone::with_client("rg", "zone.com", subscription_id.map(str::to_owned), Arc::new(FakeCredential), options)
 }
 
+pub fn app_with(client: DnsZone) -> App {
+    App::new(Some(Zone { name: "zone.com".into(), client: Ok(client) }), BuildInfo::default())
+}
+
 pub fn app(arm: &FakeArm) -> App {
-    App::with_dns_zone(Some(dns_zone(arm, Some(SUBSCRIPTION))), BuildInfo::default())
+    app_with(dns_zone(arm, Some(SUBSCRIPTION)))
 }

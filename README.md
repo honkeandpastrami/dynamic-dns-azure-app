@@ -1,7 +1,7 @@
 # dynamic-dns-azure-app
 
-A dynamic DNS endpoint for a zone in Azure DNS, written in Rust. It runs on Azure Functions as a
-[custom handler](https://learn.microsoft.com/en-us/azure/azure-functions/functions-custom-handlers).
+Updates A and AAAA records in an Azure DNS zone over HTTP. A Rust
+[custom handler](https://learn.microsoft.com/en-us/azure/azure-functions/functions-custom-handlers) on Azure Functions.
 
 Routes: `GET /api/update` (key auth) · `GET /api/ready` (key auth, checks DNS zone access) · `GET /api/health` (anonymous, returns `{status, version, commit}`)
 
@@ -35,25 +35,27 @@ Each `/api/update` call emits one `ddns_event {json}` trace (outcome, status, re
 
 ## Local dev
 
-[rustup](https://rustup.rs) installs the pinned toolchain (`rust-toolchain.toml`) on first use.
+Needs [rustup](https://rustup.rs); `rust-toolchain.toml` pins the toolchain.
 
 ```bash
 cargo fmt --check && cargo clippy --all-targets && cargo test
 ```
 
-CI also enforces 90% line coverage: `cargo llvm-cov --fail-under-lines 90`.
-
-To run the app on the real Functions host, with Docker, `musl-tools`, `zip` and `jq` installed:
+Run the package on the Functions host (needs Docker, `musl-tools`, `zip`, `jq`):
 
 ```bash
-scripts/build-package 0.0.0 dev                  # writes release.zip
-scripts/tests/package.sh release.zip 0.0.0 dev   # runs it in the host's container and checks the routes
+scripts/build-package 0.0.0 dev
+scripts/tests/package.sh release.zip 0.0.0 dev
 ```
+
+CI also requires 90% line coverage: `cargo llvm-cov --fail-under-lines 90`.
 
 | Path | Contents |
 |---|---|
-| `src/host.rs` | The protocol between the Functions host and the app |
-| `src/app.rs` | The three routes |
-| `src/request.rs`, `src/validators.rs` | Reading and checking the caller's input |
-| `src/dns.rs` | Azure DNS REST calls: login, retries |
-| `function/` | `host.json` and one `function.json` per route |
+| `src/host.rs` | Custom handler protocol |
+| `src/app.rs` | Routes |
+| `src/request.rs`, `src/validators.rs` | Input parsing and validation |
+| `src/dns.rs` | Azure DNS REST client |
+| `src/telemetry.rs` | Log lines and events |
+| `tests/` | Tests, with a fake Azure API |
+| `function/` | `host.json` and a `function.json` per route |
