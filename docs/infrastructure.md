@@ -49,7 +49,7 @@ Optional, among others (all defaults: top of `infra/main.bicep`):
 
 ## Apply
 
-You need write access to the resource group and permission to assign roles.
+You need `python3`, write access to the resource group and permission to assign roles.
 
 ```bash
 az login

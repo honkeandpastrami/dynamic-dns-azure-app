@@ -1,6 +1,7 @@
 # Build output
 target/
 /release.zip
+/ops/workbook.json
 
 # Local settings and credentials
 .env

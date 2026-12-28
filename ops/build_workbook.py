@@ -1,7 +1,6 @@
 """Generate ops/workbook.json (an Azure Workbook gallery template) from the panels below.
 
-Run `python3 ops/build_workbook.py` after editing; commit both files.
-Deployed by infra/main.bicep (scripts/deploy-infra).
+scripts/deploy-infra and CI run this before compiling infra/main.bicep, which embeds the JSON. The JSON is not committed.
 """
 
 import json
