@@ -15,8 +15,6 @@ param userAssignedIdentityName string = '${functionAppName}-identity'
 param dnsZoneName string
 @description('Custom hostname bound to the app, e.g. ddns.example.com. Empty: no binding (its managed certificate must exist first).')
 param customHostname string = ''
-@description('true: the certificate belongs to the app (Microsoft.Web/sites/certificates). false: to the resource group (Microsoft.Web/certificates). Cannot be turned on after the app is created.')
-param siteScopedCertificates bool = false
 @description('Name of the managed certificate of customHostname, as shown in the portal.')
 param certificateName string = '${customHostname}-${functionAppName}'
 param alertEmail string
@@ -38,22 +36,14 @@ param instanceMemoryMB int = 512
 
 param retentionInDays int = 90
 
-// Role assignment and workbook names are GUIDs. The defaults are stable per deployment; a deployment that adopts
-// existing resources passes their names so it does not try to create duplicates.
-param dnsRoleAssignmentName string = guid(resourceGroup().id, functionAppName, 'dns')
-param websiteRoleAssignmentName string = guid(resourceGroup().id, functionAppName, 'website')
-param blobRoleAssignmentName string = guid(resourceGroup().id, functionAppName, 'deployment-blob')
-param workbookName string = guid(resourceGroup().id, functionAppName, 'workbook')
-
 // Built-in role "DNS Zone Contributor".
 var dnsZoneContributorRoleId = 'befefa01-2a29-4197-83a8-272ff33ce314'
 
-// The user-assigned identity is also the pipeline's login (GitHub OIDC). Built-in roles.
+// The user-assigned identity is also the pipeline's login (GitHub OIDC). Built-in role "Website Contributor".
 var websiteContributorRoleId = 'de139f84-1756-47ae-9be6-808fbbe84772'
-var blobContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 
-// Host storage (AzureWebJobsStorage) through the identity: Blob Data Owner is the documented minimum, Table Data
-// Contributor lets the host write diagnostic events.
+// Storage through the identity. Blob Data Owner: host storage (AzureWebJobsStorage, the documented minimum) and the
+// deployment packages. Table Data Contributor: the host's diagnostic events.
 var blobOwnerRoleId = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
 var tableContributorRoleId = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
 
@@ -83,13 +73,6 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     networkAcls: {
       bypass: 'AzureServices'
       defaultAction: 'Allow'
-      // Added by Defender for Storage; omitting it here would remove it on deploy.
-      resourceAccessRules: [
-        {
-          resourceId: '/subscriptions/${subscription().subscriptionId}/providers/Microsoft.Security/datascanners/StorageDataScanner'
-          tenantId: subscription().tenantId
-        }
-      ]
     }
   }
 
@@ -184,10 +167,10 @@ resource functionApp 'Microsoft.Web/sites@2024-11-01' = {
     httpsOnly: true
     clientAffinityEnabled: false
     publicNetworkAccess: 'Enabled'
-    keyVaultReferenceIdentity: 'SystemAssigned'
-    // Missing from Bicep's type definition.
+    // The certificate belongs to the app. Cannot be turned on after the app is created. Missing from Bicep's type
+    // definition.
     #disable-next-line BCP037
-    siteScopedCertificatesEnabled: siteScopedCertificates
+    siteScopedCertificatesEnabled: true
     siteConfig: {
       // These replace the app's whole settings list on every deploy: a setting not listed here is removed.
       appSettings: [
@@ -231,7 +214,7 @@ resource functionApp 'Microsoft.Web/sites@2024-11-01' = {
 
 // What the function reads in the DNS zone: the app's system-assigned identity, scoped to the zone only.
 resource dnsRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: dnsRoleAssignmentName
+  name: guid(resourceGroup().id, functionAppName, 'dns')
   scope: dnsZone
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', dnsZoneContributorRoleId)
@@ -240,9 +223,9 @@ resource dnsRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-// The identity deploys code to the site (pipeline) ...
+// The identity deploys code to the site (pipeline).
 resource websiteRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: websiteRoleAssignmentName
+  name: guid(resourceGroup().id, functionAppName, 'website')
   scope: functionApp
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', websiteContributorRoleId)
@@ -251,25 +234,10 @@ resource websiteRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-// ... and the platform reads the deployment package with it (functionAppConfig.deployment.storage above).
-resource blobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: blobRoleAssignmentName
-  scope: storageAccount::blobService::deploymentContainer
-  properties: {
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobContributorRoleId)
-    principalId: userAssignedIdentity.properties.principalId
-    principalType: 'ServicePrincipal'
-  }
-}
-
 // Custom hostname with a free App Service managed certificate. The certificate is created in the portal, renews
 // automatically and is only read here. Not managed: the CNAME and `asuid.` TXT records the hostname needs.
-resource siteCertificate 'Microsoft.Web/sites/certificates@2024-11-01' existing = if (!empty(customHostname) && siteScopedCertificates) {
+resource certificate 'Microsoft.Web/sites/certificates@2024-11-01' existing = if (!empty(customHostname)) {
   parent: functionApp
-  name: certificateName
-}
-
-resource certificate 'Microsoft.Web/certificates@2024-04-01' existing = if (!empty(customHostname) && !siteScopedCertificates) {
   name: certificateName
 }
 
@@ -279,7 +247,7 @@ resource hostnameBinding 'Microsoft.Web/sites/hostNameBindings@2024-04-01' = if 
   properties: {
     hostNameType: 'Verified'
     sslState: 'SniEnabled'
-    thumbprint: siteScopedCertificates ? siteCertificate!.properties.thumbprint : certificate!.properties.thumbprint
+    thumbprint: certificate!.properties.thumbprint
   }
 }
 
@@ -297,7 +265,7 @@ module alerts '../ops/alerts.bicep' = {
 
 // Generated by ops/build_workbook.py (CI checks it is current). The id is fixed so a deploy updates in place.
 resource workbook 'Microsoft.Insights/workbooks@2023-06-01' = {
-  name: workbookName
+  name: guid(resourceGroup().id, functionAppName, 'workbook')
   location: location
   kind: 'shared'
   properties: {
