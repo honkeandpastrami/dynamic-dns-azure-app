@@ -1,34 +1,9 @@
 # dynamic-dns-azure-app
 
-Updates A and AAAA records in an Azure DNS zone over HTTP. A Rust
-[custom handler](https://learn.microsoft.com/en-us/azure/azure-functions/functions-custom-handlers) on Azure Functions.
+A dynamic DNS service on Azure Functions. Your router or script calls it over HTTP when its IP address changes, and it
+updates the A and AAAA records in your Azure DNS zone.
 
-Routes: `GET /api/update` (key auth) · `GET /api/ready` (key auth, checks DNS zone access) · `GET /api/health` (anonymous, returns `{status, version, commit}`)
-
-## Query parameters
-
-| Param | Description |
-|-------|-------------|
-| `domain` | Record set name within the DNS zone |
-| `ip` | IPv4 address; falls back to `X-Forwarded-For` header, version auto-detected |
-| `ipv6` | IPv6 address; falls back to `X-Forwarded-For-IPv6` / `X-Real-IP-IPv6` headers |
-| `clear` | `true` — delete A and AAAA records; `ip` not required |
-| `verbose` | `true` — multi-line response body instead of bare `OK`/`KO` |
-
-## Required environment variables
-
-```
-AZURE_RESOURCE_GROUP
-AZURE_DNS_ZONE
-AZURE_SUBSCRIPTION_ID   # optional — auto-discovered via managed identity if absent
-```
-
-## Deploy
-
-Every merge to `main` is checked and released as `vX.Y.Z`. A deployment's own repository pins a release of the
-reusable workflow `deploy-app.yml`, which deploys it and verifies the live app: [docs/deployment.md](docs/deployment.md).
-Azure configuration (instance cap, App Insights, roles), parameterized Bicep: [docs/infrastructure.md](docs/infrastructure.md).
-
-## Monitoring
-
-Each `/api/update` call emits one `ddns_event {json}` trace (outcome, status, reason, domain, action, latency). Queries and the workbook: [docs/monitoring.md](docs/monitoring.md).
+- [Call the API](docs/api.md)
+- [Set up the Azure resources](docs/infrastructure.md)
+- [Deploy a release](docs/deployment.md)
+- [Monitor it](docs/monitoring.md)
