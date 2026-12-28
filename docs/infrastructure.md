@@ -44,12 +44,8 @@ Optional, among others (all defaults: top of `infra/main.bicep`):
 | Parameter | Default | Notes |
 |---|---|---|
 | `customHostname` | none | Needs its certificate first (see [Things that bite](#things-that-bite)) |
-| `siteScopedCertificates` | `false` | `true` for new apps. Can't be turned on after the app is created |
 | `certificateName` | `<customHostname>-<functionAppName>` | The certificate's name in the portal |
 | `alertNamePrefix` | `ddns` | Unique per app in the resource group |
-
-To adopt existing resources, pass their current names, including the role-assignment and workbook GUIDs. Otherwise the
-deploy creates duplicates.
 
 ## Apply
 
