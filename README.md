@@ -32,30 +32,3 @@ Azure configuration (instance cap, App Insights, roles), parameterized Bicep: [d
 ## Monitoring
 
 Each `/api/update` call emits one `ddns_event {json}` trace (outcome, status, reason, domain, action, latency). Queries and the workbook: [docs/monitoring.md](docs/monitoring.md).
-
-## Local dev
-
-Needs [rustup](https://rustup.rs); `rust-toolchain.toml` pins the toolchain.
-
-```bash
-cargo fmt --check && cargo clippy --all-targets && cargo test
-```
-
-Run the package on the Functions host (needs Docker, `musl-tools`, `zip`, `jq`):
-
-```bash
-scripts/build-package 0.0.0 dev
-scripts/tests/package.sh release.zip 0.0.0 dev
-```
-
-CI also requires 90% line coverage: `cargo llvm-cov --fail-under-lines 90`.
-
-| Path | Contents |
-|---|---|
-| `src/host.rs` | Custom handler protocol |
-| `src/app.rs` | Routes |
-| `src/request.rs`, `src/validators.rs` | Input parsing and validation |
-| `src/dns.rs` | Azure DNS REST client |
-| `src/telemetry.rs` | Log lines and events |
-| `tests/` | Tests, with a fake Azure API |
-| `function/` | `host.json` and a `function.json` per route |

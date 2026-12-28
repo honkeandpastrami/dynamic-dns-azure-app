@@ -32,13 +32,9 @@ jobs:
 
       - name: Bicep templates compile
         run: |
+          python3 ops/build_workbook.py # main.bicep embeds its output
           az bicep build --file ops/alerts.bicep --stdout > /dev/null
           az bicep build --file infra/main.bicep --stdout > /dev/null
-
-      - name: Workbook is up to date with its generator
-        run: |
-          python3 ops/build_workbook.py
-          git diff --exit-code ops/workbook.json
 
       - run: cargo fmt --check
 

@@ -9,8 +9,8 @@
 
 Panels: requests by outcome, error rate, requests by domain/action (real clients), p50/p95 latency, rejection reasons and senders, failed updates, platform requests. A time-range parameter drives all of them.
 
-- Source: `ops/build_workbook.py` generates `ops/workbook.json`. Edit the script, run `python3 ops/build_workbook.py`, commit both (CI fails if they differ).
-- Deployed with the rest of the infrastructure by `scripts/deploy-infra` ([infrastructure.md](infrastructure.md)).
+- To change a panel, edit `ops/build_workbook.py`.
+- `scripts/deploy-infra` generates the workbook from it and deploys it with the rest of the infrastructure ([infrastructure.md](infrastructure.md)).
 - Every query was run against the workspace before deploying. The rendered layout was not checked in the portal by the author.
 
 ## Ad-hoc queries
