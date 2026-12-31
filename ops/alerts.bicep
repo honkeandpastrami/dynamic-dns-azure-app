@@ -58,8 +58,8 @@ resource errorAlert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
   }
 }
 
-// Availability probe: GET /api/health every 15 min from three locations. This is what catches
-// a hang at the instance cap, which never reaches the app and so never logs a 5xx.
+// Availability probe: GET /api/health every 15 min (the longest interval Azure allows) from two locations. This is what
+// catches a hang at the instance cap, which never reaches the app and so never logs a 5xx.
 resource healthTest 'Microsoft.Insights/webtests@2022-06-15' = {
   name: '${namePrefix}-health'
   location: location
@@ -78,7 +78,6 @@ resource healthTest 'Microsoft.Insights/webtests@2022-06-15' = {
     RetryEnabled: true
     Locations: [
       { Id: 'us-ca-sjc-azr' }
-      { Id: 'us-fl-mia-edge' }
       { Id: 'us-va-ash-azr' }
     ]
     Request: {
@@ -102,7 +101,7 @@ resource healthDown 'Microsoft.Insights/metricAlerts@2018-03-01' = {
     'hidden-link:${healthTest.id}': 'Resource'
   }
   properties: {
-    description: '/api/health failed from at least 2 of 3 locations. A hang at the instance cap looks like this.'
+    description: '/api/health failed from both locations. A hang at the instance cap looks like this.'
     severity: 1
     enabled: true
     evaluationFrequency: 'PT1H'
