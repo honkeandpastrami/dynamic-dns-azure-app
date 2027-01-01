@@ -7,15 +7,16 @@ Every merge to `main` runs CI, then `release.yml` tags it `vX.Y.Z` and publishes
 - `release.zip`: the deployment package, built by `scripts/build-package`
 - `smoke_test.sh` and `prune-packages`: the scripts the deploy runs
 
-The PR's labels pick the version bump; the largest wins:
+Every PR needs exactly one of these labels, or CI fails. The largest bump among the PRs merged since the last release
+wins:
 
 | Label | Bump |
 |---|---|
 | `release:major` | major |
-| `release:minor` or none | minor |
+| `release:minor` | minor |
 | `release:patch` | patch |
 
-Dependabot PRs are always a patch. The first release is `1.0.0`. `scripts/version` prints a checkout's version;
+Dependabot PRs must be `release:patch`. The first release is `1.0.0`. `scripts/version` prints a checkout's version;
 `/api/health` reports the running one.
 
 ## Deploy

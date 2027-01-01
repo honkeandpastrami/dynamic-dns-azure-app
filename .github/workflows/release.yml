@@ -18,6 +18,9 @@ permissions:
 
 jobs:
   gate:
+    permissions: # what ci.yml's job asks for
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/ci.yml
 
   release:

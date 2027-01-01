@@ -5,11 +5,9 @@
 #
 # HEAD already tagged vX.Y.Z (a release run again): X.Y.Z. No release tag in the
 # repository yet: 1.0.0, the first release. Otherwise the last release's version,
-# bumped once by the largest bump among the pull requests merged since, from each
-# one's labels: `release:major`, `release:minor`, `release:patch` or, with none of
-# them, minor.
-# Dependabot's pull requests are always a patch, whatever their labels: a
-# dependency bump isn't a feature or a breaking change of ours.
+# bumped once by the largest bump among the pull requests merged since.
+# scripts/release-type says which each is, and one it can't tell fails the release:
+# fix its labels and run it again.
 # Reads the labels with `gh`, so it needs GH_TOKEN and GITHUB_REPOSITORY.
 
 set -euo pipefail
@@ -27,29 +25,22 @@ if ! last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 
 fi
 IFS=. read -r major minor patch <<< "${last#v}"
 
-# 0 patch, 1 minor, 2 major.
-bump=0
+bump=""
 for commit in $(git rev-list --first-parent "$last..HEAD"); do
-    # The pull request's author on the first line, then one label per line.
-    pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" --jq '.[0] | (.user.login // ""), ((.labels // [])[].name)')
-    author=$(head -n 1 <<< "$pr")
-    labels=$(tail -n +2 <<< "$pr")
-    if [ "$author" = "dependabot[bot]" ]; then
-        this=0
-    elif grep -qx release:major <<< "$labels"; then
-        this=2
-    elif grep -qx release:minor <<< "$labels"; then
-        this=1
-    elif grep -qx release:patch <<< "$labels"; then
-        this=0
-    else
-        this=1
-    fi
-    [ "$this" -gt "$bump" ] && bump=$this
+    # The pull request's number, author and labels, one per line.
+    pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" --jq '.[0] // empty | .number, .user.login, .labels[].name')
+    [ -n "$pr" ] || { echo "$commit has no pull request" >&2; continue; }
+    mapfile -t pr <<< "$pr"
+    type=$(scripts/release-type "${pr[@]:1}") || { echo "#${pr[0]} has no release type" >&2; exit 1; }
+    case $bump,$type in
+        major,* | minor,patch) ;;
+        *) bump=$type ;;
+    esac
 done
 
 case $bump in
-    2) echo "$((major + 1)).0.0" ;;
-    1) echo "$major.$((minor + 1)).0" ;;
-    0) echo "$major.$minor.$((patch + 1))" ;;
+    major) echo "$((major + 1)).0.0" ;;
+    minor) echo "$major.$((minor + 1)).0" ;;
+    patch) echo "$major.$minor.$((patch + 1))" ;;
+    *) echo "no pull request merged since $last" >&2; exit 1 ;;
 esac
