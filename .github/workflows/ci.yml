@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+    # The defaults, and label changes: the gate checks the release label.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   merge_group: # the merge queue runs the required check on the queued merge
   workflow_call:
 
@@ -11,8 +13,22 @@ permissions:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # the release label
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Reads the labels as they are now, not when the run was created: it can be run again.
+      - name: The pull request has one release label
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.user.login, .labels[].name')
+          mapfile -t pr <<< "$pr"
+          scripts/release-type "${pr[@]}"
 
       # rustup installs the toolchain in rust-toolchain.toml on first use.
       - name: Install build tools
@@ -23,7 +39,7 @@ jobs:
       - name: Lint workflows and scripts
         run: |
           pipx run --spec actionlint-py actionlint
-          shellcheck scripts/smoke_test.sh scripts/tests/*.sh scripts/version scripts/release-version scripts/deploy-infra scripts/prune-packages scripts/build-package
+          shellcheck scripts/smoke_test.sh scripts/tests/*.sh scripts/version scripts/release-type scripts/release-version scripts/deploy-infra scripts/prune-packages scripts/build-package
 
       - name: Script tests
         run: |
